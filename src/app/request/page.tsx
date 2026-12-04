@@ -8,8 +8,14 @@ export const maxDuration = 300; // the recruiter agent runs after the response
 
 export const metadata = { title: "Ask a pro | Rent a Pro" };
 
-export default async function RequestPage() {
+export default async function RequestPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string; category?: string }>;
+}) {
+  const { q, category } = await searchParams;
   const categories = await getCategories();
+  const prefillCategory = categories.some((c) => c.slug === category) ? category : "";
 
   return (
     <div className="mx-auto max-w-xl px-4 py-10">
@@ -27,6 +33,7 @@ export default async function RequestPage() {
             rows={6}
             required
             minLength={10}
+            defaultValue={q ? `I need help with ${q}: ` : undefined}
             placeholder="e.g. My water heater pilot keeps going out after about an hour. It's a 2016 Rheem 40 gal gas unit."
             className="w-full rounded-lg border border-input bg-input/30 px-3 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
           />
@@ -37,7 +44,7 @@ export default async function RequestPage() {
           <select
             id="category"
             name="category"
-            defaultValue=""
+            defaultValue={prefillCategory}
             className="h-10 w-full rounded-lg border border-input bg-input/30 px-2 text-base"
           >
             <option value="">Not sure</option>

@@ -219,15 +219,18 @@ export async function runRecruiter(requestId: string, reason: "new" | "cron" = "
       if (f.public_email && canEmailOutsiders()) {
         const ok = await sendEmail(
           f.public_email,
-          `Paid client question in your field`,
+          `Paid consult request: your rate, answer within 12h`,
           [
             `Hi ${f.display_name},`,
             "",
             "I run Rent a Pro, a marketplace where clients pay professionals for quick answers.",
-            "A client has a question that fits your expertise:",
+            "A client has a question that fits your expertise and needs an answer within 12 hours:",
             `"${req.need_text.slice(0, 600)}"`,
             "",
-            "If you'd like to take it, reply to this email and I'll connect you. You can also join as a pro:",
+            "Would you take a short paid consult on it? You name your own fee, and the client pays it.",
+            "Just reply with your rate and when you could talk, and I'll set it up.",
+            "",
+            "If you like it, you can keep getting clients like this by joining as a pro:",
             `${siteUrl()}/signup`,
             "",
             "Not interested? Reply \"no\" and we won't contact you again.",
@@ -262,6 +265,9 @@ export async function runRecruiter(requestId: string, reason: "new" | "cron" = "
         `Matching approved pros: ${pros.length} (target ${MIN_PROS})`,
         found.length
           ? `Recruited:\n${found.map((f) => `- ${f.display_name} | ${f.public_email || f.public_phone || f.website_url || "no contact"} | ${f.source_url}`).join("\n")}`
+          : null,
+        found.some((f) => !f.public_email && f.public_phone)
+          ? `Call script for phone-only pros: "Hi, I'm with Rent a Pro. A client needs help with: ${req.need_text.slice(0, 140)}. Would you do a short paid consult? You set your own fee and the client pays it. We need an answer within 12 hours."`
           : null,
         canEmailOutsiders() ? null : "Note: invites are queued, not sent. Set RECRUIT_FROM_EMAIL (verified Resend domain) to auto-send.",
         `Admin: ${siteUrl()}/admin`,

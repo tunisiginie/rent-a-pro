@@ -1,4 +1,6 @@
-import { SearchX } from "lucide-react";
+import Link from "next/link";
+import { Clock, SearchX } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
   getCategories,
   getClosestExperts,
@@ -49,6 +51,11 @@ export default async function SearchPage({
       autoTriggered: true,
     });
   }
+
+  const requestParams = new URLSearchParams();
+  if (q) requestParams.set("q", q);
+  if (category) requestParams.set("category", category);
+  const requestHref = `/request${requestParams.size ? `?${requestParams}` : ""}`;
 
   const [first, ...rest] = experts;
   const total = experts.length + directory.length;
@@ -135,9 +142,25 @@ export default async function SearchPage({
             </div>
           ) : null}
 
+          {/* 12h guarantee: we go recruit a pro for this request */}
+          <div className="space-y-3 rounded-xl border border-primary/30 bg-card p-6 text-center">
+            <p className="font-semibold">Get me a pro within 12 hours</p>
+            <p className="text-sm text-muted-foreground">
+              Tell us what you need. We&rsquo;ll find and contact real pros for you and have an
+              answer back within 12 hours.
+            </p>
+            <Button
+              size="lg"
+              className="w-full"
+              render={<Link href={requestHref} />}
+            >
+              <Clock /> Find me one in 12h
+            </Button>
+          </div>
+
           {/* Demand capture CTAs */}
           <div className="space-y-3 rounded-xl border border-border/60 bg-card p-6">
-            <p className="text-sm font-medium">Want us to find someone for you?</p>
+            <p className="text-sm font-medium">Not urgent?</p>
             <NotifyMeButton query={q ?? ""} category={category ?? null} />
             <div className="relative">
               <div className="absolute inset-0 flex items-center">
