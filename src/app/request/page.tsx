@@ -10,9 +10,9 @@ export const metadata = { title: "Ask a pro | Rent a Pro" };
 export default async function RequestPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string }>;
+  searchParams: Promise<{ q?: string; error?: string }>;
 }) {
-  const { q } = await searchParams;
+  const { q, error } = await searchParams;
 
   return (
     <div className="mx-auto max-w-xl px-4 py-10">
@@ -20,6 +20,12 @@ export default async function RequestPage({
       <p className="mt-2 text-muted-foreground">
         Describe your problem. A vetted professional answers within 12 hours.
       </p>
+
+      {error ? (
+        <p className="mt-6 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm">
+          {error}
+        </p>
+      ) : null}
 
       <form action={submitHelpRequest} className="mt-8 space-y-5">
         <div className="space-y-1.5">
@@ -30,7 +36,7 @@ export default async function RequestPage({
             rows={6}
             required
             minLength={10}
-            defaultValue={q ? `I need help with ${q}: ` : undefined}
+            defaultValue={q ? (error ? q : `I need help with ${q}: `) : undefined}
             placeholder="e.g. My water heater pilot keeps going out after about an hour. It's a 2016 Rheem 40 gal gas unit."
             className="w-full rounded-lg border border-input bg-input/30 px-3 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
           />

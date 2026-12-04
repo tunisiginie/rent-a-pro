@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
 import { AddRequestContext } from "@/components/add-request-context";
 
 export const dynamic = "force-dynamic";
@@ -25,25 +25,19 @@ export default async function RequestStatusPage({
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
 
-  const admin = createAdminClient();
-  const { data: req } = await admin
-    .from("help_requests")
-    .select("need_text, status, due_at, answer_text, answered_at, created_at, recruit_runs")
-    .eq("id", id)
-    .single();
-  if (!req) notFound();
-
-  const [{ data: notes }, { count: contacted }] = await Promise.all([
-    admin
-      .from("help_request_notes")
-      .select("id, body, source, created_at")
-      .eq("request_id", id)
-      .order("created_at"),
-    admin
-      .from("recruit_outreach")
-      .select("id", { count: "exact", head: true })
-      .eq("request_id", id),
-  ]);
+  const supabase = await createClient();
+  const { data } = await supabase.rpc("get_help_request", { p_id: id });
+  if (!data) notFound();
+  const req = data as {
+    need_text: string;
+    status: string;
+    due_at: string;
+    answer_text: string | null;
+    contacted: number;
+    notes: { id: string; body: string; source: string }[];
+  };
+  const notes = req.notes;
+  const contacted = req.contacted;
   const open = !["answered", "closed"].includes(req.status);
 
   const due = new Date(req.due_at);
