@@ -11,8 +11,25 @@ import { siteUrl } from "@/lib/url";
 
 export const MIN_PROS = Number(process.env.RECRUIT_MIN_PROS || 10);
 const MAX_FIND_PER_RUN = 8;
-const RERUN_AFTER_MS = 3 * 60 * 60 * 1000; // re-recruit every 3h while short
-const ESCALATE_AFTER_MS = 9 * 60 * 60 * 1000; // operator alert at 9h of 12h
+const HOUR = 60 * 60 * 1000;
+const SLA_MS = 12 * HOUR;
+const RERUN_IN_SLA_MS = 1 * HOUR; // a new search wave every hour inside the 12h window
+const RERUN_AFTER_SLA_MS = 6 * HOUR; // then every 6h until matched/closed
+const MAX_WAVES = Number(process.env.RECRUIT_MAX_WAVES || 20); // bounds API spend per request
+const FOLLOW_UP_AFTER_MS = 4 * HOUR;
+const ESCALATE_AFTER_MS = 9 * HOUR; // operator alert at 9h of 12h
+const ACTIVE_STATUSES = ["open", "recruiting", "escalated"];
+
+// Each wave searches a different pool so repeated runs keep surfacing new people.
+const WAVES = [
+  "specialists who work in exactly this field and offer consultations",
+  "pros in adjacent fields, plus remote or virtual consultants anywhere in the US",
+  "trade associations, guilds, expert directories, clubs, and instructors/teachers who teach this subject",
+  "independent creators, authors, bloggers and YouTubers who demonstrably know this topic, plus retired or semi-retired pros",
+  "small local businesses and shops that sell or service things related to this problem (their staff often consult)",
+];
+const waveFocus = (n: number) =>
+  WAVES[n % WAVES.length] + (n >= WAVES.length ? " (use different search terms and regions than before)" : "");
 const MODEL = process.env.RECRUITER_MODEL || "claude-opus-4-8";
 
 type HelpRequest = {
@@ -40,6 +57,24 @@ type Found = {
   public_phone?: string | null;
   source_url: string;
 };
+
+type Note = { body: string; source: string; created_at: string };
+
+async function getNotes(requestId: string): Promise<Note[]> {
+  const admin = createAdminClient();
+  const { data } = await admin
+    .from("help_request_notes")
+    .select("body, source, created_at")
+    .eq("request_id", requestId)
+    .order("created_at");
+  return (data as Note[]) ?? [];
+}
+
+/** The client's question plus everything they added afterwards. */
+export function fullNeed(needText: string, notes: Note[]) {
+  if (!notes.length) return needText;
+  return `${needText}\n\nMore details from the client:\n${notes.map((n) => `- ${n.body}`).join("\n")}`;
+}
 
 const operatorEmail = () =>
   process.env.DEMAND_NOTIFICATION_EMAIL || "mbyazidi@gmail.com";
@@ -72,7 +107,13 @@ async function matchingApprovedPros(categorySlug: string | null) {
 }
 
 /** Ask Claude (with live web search) for real pros who can answer this need. */
-async function findProsOnWeb(req: HelpRequest, howMany: number): Promise<Found[]> {
+async function findProsOnWeb(
+  req: HelpRequest,
+  need: string,
+  howMany: number,
+  wave: number,
+  exclude: string[],
+): Promise<Found[]> {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey || howMany <= 0) return [];
   const client = new Anthropic({ apiKey });
@@ -80,10 +121,13 @@ async function findProsOnWeb(req: HelpRequest, howMany: number): Promise<Found[]
   const prompt = `You recruit professionals for Rent a Pro, a marketplace where clients get quick expert answers.
 
 A client needs help with:
-"""${req.need_text.slice(0, 1500)}"""
+"""${need.slice(0, 2500)}"""
 ${req.category_slug ? `Category: ${req.category_slug}` : ""}
 
-Use web search to find ${howMany} real, currently practicing professionals or small businesses who could answer this, preferably ones who offer remote consultations.
+This is search wave ${wave + 1}. Focus this wave on: ${waveFocus(wave)}.
+${exclude.length ? `Already contacted (do NOT return these again): ${exclude.slice(0, 80).join("; ")}` : ""}
+
+Use web search to find ${howMany} real, currently active people or small businesses who could answer this, preferably ones who would do a short remote paid consultation.
 Rules:
 - Only real people/businesses with a working public website or profile page. Never invent anyone.
 - Only use contact details the professional publishes for business enquiries (a business email, contact page, or business phone). No personal emails scraped from elsewhere.
@@ -116,20 +160,52 @@ Reply with ONLY a JSON array, no prose:
   }
 }
 
-export async function runRecruiter(requestId: string, reason: "new" | "cron" = "new") {
+const inviteEmail = (name: string, need: string) => [
+  `Hi ${name},`,
+  "",
+  "I run Rent a Pro, a marketplace where clients pay professionals for quick answers.",
+  "A client has a question that fits your expertise and needs an answer within 12 hours:",
+  `"${need.slice(0, 1200)}"`,
+  "",
+  "Would you take a short paid consult on it? You name your own fee, and the client pays it.",
+  "Just reply with your rate and when you could talk, and I'll set it up.",
+  "",
+  "If you like it, you can keep getting clients like this by joining as a pro:",
+  `${siteUrl()}/signup`,
+  "",
+  'Not interested? Reply "no" and we won\'t contact you again.',
+].join("\n");
+
+const callScript = (need: string) =>
+  `"Hi, I'm with Rent a Pro. A client needs help with: ${need.slice(0, 200)}. Would you do a short paid consult? You set your own fee and the client pays it."`;
+
+function nextWaveDue(req: HelpRequest) {
+  if (!req.last_recruit_at) return true;
+  const age = Date.now() - Date.parse(req.created_at);
+  const gap = age < SLA_MS ? RERUN_IN_SLA_MS : RERUN_AFTER_SLA_MS;
+  // small slack so an hourly cron doesn't skip a wave by a few seconds
+  return Date.now() - Date.parse(req.last_recruit_at) > gap - 5 * 60 * 1000;
+}
+
+export async function runRecruiter(requestId: string, reason: "new" | "cron" | "context" = "new") {
   const admin = createAdminClient();
   const { data: req } = await admin
     .from("help_requests")
     .select("*")
     .eq("id", requestId)
     .single<HelpRequest>();
-  if (!req || ["answered", "closed"].includes(req.status)) return;
+  if (!req) return;
+  const searching = ACTIVE_STATUSES.includes(req.status);
+  // A matched request still forwards new client details to the operator, without searching.
+  if (!searching && !(reason === "context" && req.status === "matched")) return;
 
+  const notes = await getNotes(req.id);
+  const need = fullNeed(req.need_text, notes);
   const link = `${siteUrl()}/request/${req.id}`;
   const pros = await matchingApprovedPros(req.category_slug);
 
   // 1. Ping existing approved pros who fit (first run only).
-  if (req.recruit_runs === 0 && pros.length) {
+  if (searching && req.recruit_runs === 0 && pros.length) {
     const ids = pros.map((p) => p.user_id);
     const { data: profiles } = await admin.from("profiles").select("id, email").in("id", ids);
     const emailById = new Map((profiles ?? []).map((p) => [p.id, p.email as string | null]));
@@ -144,7 +220,7 @@ export async function runRecruiter(requestId: string, reason: "new" | "cron" = "
               `Hi ${p.display_name},`,
               "",
               "A client on Rent a Pro needs an answer in your area:",
-              `"${req.need_text}"`,
+              `"${need}"`,
               "",
               `Reply to this email with your answer or to take the client, and we'll connect you. Request: ${link}`,
             ].join("\n"),
@@ -162,21 +238,21 @@ export async function runRecruiter(requestId: string, reason: "new" | "cron" = "
     if (rows.length) await admin.from("recruit_outreach").insert(rows);
   }
 
-  // 2. Short of MIN_PROS? Recruit.
-  const short = MIN_PROS - pros.length;
-  const lastRun = req.last_recruit_at ? Date.parse(req.last_recruit_at) : 0;
-  const dueForRun = reason === "new" || Date.now() - lastRun > RERUN_AFTER_MS;
+  // 2. Keep searching in waves until the request is matched, answered or closed.
+  //    New context from the client triggers a wave right away.
+  const due = searching && (reason !== "cron" || nextWaveDue(req));
   let found: Found[] = [];
+  const wave = req.recruit_runs;
 
-  if (short > 0 && dueForRun && req.recruit_runs < 4) {
+  if (due && wave < MAX_WAVES) {
     await admin
       .from("help_requests")
       .update({
         status: req.status === "open" ? "recruiting" : req.status,
-        recruiting_started_at: req.recruit_runs === 0 ? new Date().toISOString() : undefined,
+        recruiting_started_at: wave === 0 ? new Date().toISOString() : undefined,
         last_recruit_at: new Date().toISOString(),
-        recruit_runs: req.recruit_runs + 1,
-        pro_count_at_open: req.recruit_runs === 0 ? pros.length : undefined,
+        recruit_runs: wave + 1,
+        pro_count_at_open: wave === 0 ? pros.length : undefined,
       })
       .eq("id", req.id);
 
@@ -185,10 +261,13 @@ export async function runRecruiter(requestId: string, reason: "new" | "cron" = "
       .from("recruit_outreach")
       .select("name")
       .eq("request_id", req.id);
-    const seen = new Set((prior ?? []).map((r) => r.name.toLowerCase()));
+    const priorNames = (prior ?? []).map((r) => r.name as string);
+    const seen = new Set(priorNames.map((n) => n.toLowerCase()));
 
+    // Wave 1 tops up to MIN_PROS; later waves always bring in fresh people.
+    const howMany = Math.min(MAX_FIND_PER_RUN, Math.max(MIN_PROS - pros.length, 4));
     try {
-      found = (await findProsOnWeb(req, Math.min(short, MAX_FIND_PER_RUN))).filter(
+      found = (await findProsOnWeb(req, need, howMany, wave, priorNames)).filter(
         (f) => !seen.has(f.display_name.toLowerCase()),
       );
     } catch (err) {
@@ -220,25 +299,11 @@ export async function runRecruiter(requestId: string, reason: "new" | "cron" = "
         const ok = await sendEmail(
           f.public_email,
           `Paid consult request: your rate, answer within 12h`,
-          [
-            `Hi ${f.display_name},`,
-            "",
-            "I run Rent a Pro, a marketplace where clients pay professionals for quick answers.",
-            "A client has a question that fits your expertise and needs an answer within 12 hours:",
-            `"${req.need_text.slice(0, 600)}"`,
-            "",
-            "Would you take a short paid consult on it? You name your own fee, and the client pays it.",
-            "Just reply with your rate and when you could talk, and I'll set it up.",
-            "",
-            "If you like it, you can keep getting clients like this by joining as a pro:",
-            `${siteUrl()}/signup`,
-            "",
-            "Not interested? Reply \"no\" and we won't contact you again.",
-          ].join("\n"),
+          inviteEmail(f.display_name, need),
         );
         status = ok ? "emailed" : "queued";
       } else if (f.public_email || f.public_phone) {
-        status = "queued";
+        status = f.public_email ? "queued" : "call";
       }
 
       await admin.from("recruit_outreach").insert({
@@ -253,21 +318,28 @@ export async function runRecruiter(requestId: string, reason: "new" | "cron" = "
     }
   }
 
-  // 3. Tell the operator what happened.
-  if (reason === "new") {
+  // 3. Tell the operator what happened (first wave and context updates; cron waves stay quiet
+  //    unless they found someone).
+  if (reason !== "cron" || found.length) {
+    const head =
+      reason === "context"
+        ? `Client added details`
+        : reason === "new"
+          ? `New request, ${pros.length} pro(s) on file`
+          : `Search wave ${wave + 1}`;
     await sendEmail(
       operatorEmail(),
-      `[Rent a Pro] New request, ${pros.length} pro(s) on file${found.length ? `, agent found ${found.length}` : ""}`,
+      `[Rent a Pro] ${head}${found.length ? `, agent found ${found.length}` : ""}`,
       [
-        `Request: "${req.need_text}"`,
+        `Request: "${need}"`,
         `Client: ${req.requester_name ?? "-"} / ${req.requester_contact}`,
         `Due: ${new Date(req.due_at).toLocaleString("en-US", { timeZone: "America/Los_Angeles" })} PT`,
-        `Matching approved pros: ${pros.length} (target ${MIN_PROS})`,
+        `Matching approved pros: ${pros.length} (target ${MIN_PROS}) · wave ${Math.min(wave + 1, MAX_WAVES)}/${MAX_WAVES}`,
         found.length
           ? `Recruited:\n${found.map((f) => `- ${f.display_name} | ${f.public_email || f.public_phone || f.website_url || "no contact"} | ${f.source_url}`).join("\n")}`
           : null,
         found.some((f) => !f.public_email && f.public_phone)
-          ? `Call script for phone-only pros: "Hi, I'm with Rent a Pro. A client needs help with: ${req.need_text.slice(0, 140)}. Would you do a short paid consult? You set your own fee and the client pays it. We need an answer within 12 hours."`
+          ? `Call script for phone-only pros: ${callScript(need)}`
           : null,
         canEmailOutsiders() ? null : "Note: invites are queued, not sent. Set RECRUIT_FROM_EMAIL (verified Resend domain) to auto-send.",
         `Admin: ${siteUrl()}/admin`,
@@ -278,13 +350,55 @@ export async function runRecruiter(requestId: string, reason: "new" | "cron" = "
   }
 }
 
-/** Hourly sweep: re-recruit open requests and escalate ones near the deadline. */
+/** One follow-up to recruits who haven't replied, carrying any new client details. */
+async function followUps(req: HelpRequest) {
+  if (!canEmailOutsiders()) return 0;
+  const admin = createAdminClient();
+  const cutoff = new Date(Date.now() - FOLLOW_UP_AFTER_MS).toISOString();
+  const { data: rows } = await admin
+    .from("recruit_outreach")
+    .select("id, name, contact")
+    .eq("request_id", req.id)
+    .eq("kind", "recruit")
+    .eq("status", "emailed")
+    .is("followed_up_at", null)
+    .lt("created_at", cutoff)
+    .limit(20);
+  if (!rows?.length) return 0;
+  const need = fullNeed(req.need_text, await getNotes(req.id));
+  let n = 0;
+  for (const r of rows) {
+    if (!r.contact || !r.contact.includes("@")) continue;
+    await sendEmail(
+      r.contact,
+      `Following up: paid consult, your rate`,
+      [
+        `Hi ${r.name},`,
+        "",
+        "Quick follow-up. This client still needs a pro:",
+        `"${need.slice(0, 1200)}"`,
+        "",
+        "You set the fee for a short consult and the client pays it. Reply with your rate and a time that works.",
+        "",
+        'Not for you? Reply "no" and we won\'t follow up again.',
+      ].join("\n"),
+    );
+    await admin
+      .from("recruit_outreach")
+      .update({ followed_up_at: new Date().toISOString(), status: "followed_up" })
+      .eq("id", r.id);
+    n++;
+  }
+  return n;
+}
+
+/** Hourly sweep: run the next search wave, follow up, and escalate near the deadline. */
 export async function sweepRequests() {
   const admin = createAdminClient();
   const { data } = await admin
     .from("help_requests")
     .select("*")
-    .in("status", ["open", "recruiting", "matched"])
+    .in("status", ACTIVE_STATUSES)
     .order("created_at")
     .limit(50);
   const results: { id: string; action: string }[] = [];
@@ -302,17 +416,16 @@ export async function sweepRequests() {
         [
           `"${req.need_text}"`,
           `Client: ${req.requester_name ?? "-"} / ${req.requester_contact}`,
-          "No answer yet and the 12h deadline is under 3h away.",
+          "No answer yet and the 12h deadline is under 3h away. The agent keeps searching.",
           `Answer it from ${siteUrl()}/admin`,
         ].join("\n"),
       );
       results.push({ id: req.id, action: "escalated" });
-      continue;
+      req.status = "escalated";
     }
-    if (req.status !== "matched") {
-      await runRecruiter(req.id, "cron");
-      results.push({ id: req.id, action: "recruit-check" });
-    }
+    await runRecruiter(req.id, "cron");
+    const fu = await followUps(req);
+    results.push({ id: req.id, action: `wave-check${fu ? `, ${fu} follow-ups` : ""}` });
   }
   return results;
 }

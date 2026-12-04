@@ -1,0 +1,22 @@
+# Hourly search sweep for open help requests (Vercel's free plan only runs crons daily).
+# Needs the repo secret CRON_SECRET (same value as on Vercel). Optional repo variable
+# SITE_URL; defaults to the production URL below.
+name: Recruit sweep
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Run sweep
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          SITE_URL: ${{ vars.SITE_URL || 'https://rent-a-pro-zeta.vercel.app' }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then echo "CRON_SECRET repo secret is not set"; exit 1; fi
+          curl -fsS --max-time 300 -H "Authorization: Bearer $CRON_SECRET" "$SITE_URL/api/cron/recruit"

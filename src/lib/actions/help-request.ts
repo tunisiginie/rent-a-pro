@@ -51,3 +51,47 @@ export async function answerHelpRequest(formData: FormData) {
   revalidatePath("/admin");
   revalidatePath(`/request/${id}`);
 }
+
+const MAX_NOTES = 15;
+
+/** Client adds more details (spoken or typed). Kicks off a fresh search wave with them. */
+export async function addRequestContext(formData: FormData) {
+  const id = String(formData.get("request_id") || "");
+  const body = String(formData.get("body") || "").trim();
+  const source = formData.get("source") === "voice" ? "voice" : "text";
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error("Request not found.");
+  if (body.length < 3) throw new Error("Add a few words first.");
+
+  const admin = createAdminClient();
+  const { data: req } = await admin.from("help_requests").select("id, status").eq("id", id).single();
+  if (!req) throw new Error("Request not found.");
+  if (["answered", "closed"].includes(req.status)) throw new Error("This request is already closed.");
+
+  const { count } = await admin
+    .from("help_request_notes")
+    .select("id", { count: "exact", head: true })
+    .eq("request_id", id);
+  if ((count ?? 0) >= MAX_NOTES) throw new Error("That's the max number of updates for this request.");
+
+  const { error } = await admin
+    .from("help_request_notes")
+    .insert({ request_id: id, body: body.slice(0, 2000), source });
+  if (error) throw new Error(error.message);
+
+  after(() => runRecruiter(id, "context"));
+  revalidatePath(`/request/${id}`);
+}
+
+/** Operator stops (matched/closed) or restarts (recruiting) the search for a request. */
+export async function setHelpRequestStatus(formData: FormData) {
+  const profile = await getProfile();
+  if (!profile?.is_admin) throw new Error("Not authorized.");
+  const id = String(formData.get("request_id"));
+  const status = String(formData.get("status"));
+  if (!["matched", "closed", "recruiting"].includes(status)) throw new Error("Bad status.");
+  const admin = createAdminClient();
+  const { error } = await admin.from("help_requests").update({ status }).eq("id", id);
+  if (error) throw new Error(error.message);
+  revalidatePath("/admin");
+  revalidatePath(`/request/${id}`);
+}

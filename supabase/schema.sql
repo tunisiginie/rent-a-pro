@@ -512,3 +512,28 @@ create policy "Recruit outreach readable by admin" on public.recruit_outreach
 alter table public.help_requests
   add column if not exists last_recruit_at timestamptz,
   add column if not exists recruit_runs int not null default 0;
+
+-- =========================================================================
+-- HELP REQUEST NOTES  (extra context the client adds by voice or typing)
+-- =========================================================================
+create table if not exists public.help_request_notes (
+  id          uuid primary key default gen_random_uuid(),
+  request_id  uuid not null references public.help_requests (id) on delete cascade,
+  body        text not null,
+  source      text not null default 'text', -- text | voice
+  created_at  timestamptz not null default now()
+);
+
+create index if not exists help_request_notes_request_idx on public.help_request_notes (request_id, created_at);
+
+alter table public.help_request_notes enable row level security;
+
+drop policy if exists "Help request notes readable by admin" on public.help_request_notes;
+create policy "Help request notes readable by admin" on public.help_request_notes
+  for select using (
+    exists (select 1 from public.profiles p where p.id = auth.uid() and p.is_admin)
+  );
+
+-- Continuous search: follow-up tracking on outreach.
+alter table public.recruit_outreach
+  add column if not exists followed_up_at timestamptz;

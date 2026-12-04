@@ -1,7 +1,7 @@
 import { requireAdmin } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { approveExpert, rejectExpert } from "@/lib/actions/admin";
-import { answerHelpRequest } from "@/lib/actions/help-request";
+import { answerHelpRequest, setHelpRequestStatus } from "@/lib/actions/help-request";
 import { MIN_PROS } from "@/lib/recruiter";
 import type { ExpertProfile } from "@/lib/types";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -16,6 +16,7 @@ export default async function AdminPage() {
   let pending: ExpertProfile[] = [];
   let requests: HelpRow[] = [];
   let outreach: OutreachRow[] = [];
+  let notes: NoteRow[] = [];
   let approvedCount = 0;
   if (hasServiceRole) {
     const admin = createAdminClient();
@@ -26,7 +27,7 @@ export default async function AdminPage() {
       .order("created_at");
     pending = (data as ExpertProfile[]) ?? [];
 
-    const [{ data: reqs }, { data: out }, { count }] = await Promise.all([
+    const [{ data: reqs }, { data: out }, { count }, { data: nts }] = await Promise.all([
       admin
         .from("help_requests")
         .select("*")
@@ -42,7 +43,13 @@ export default async function AdminPage() {
         .from("expert_profiles")
         .select("id", { count: "exact", head: true })
         .eq("status", "approved"),
+      admin
+        .from("help_request_notes")
+        .select("id, request_id, body, source, created_at")
+        .order("created_at")
+        .limit(500),
     ]);
+    notes = (nts as NoteRow[]) ?? [];
     requests = (reqs as HelpRow[]) ?? [];
     outreach = (out as OutreachRow[]) ?? [];
     approvedCount = count ?? 0;
@@ -64,6 +71,7 @@ export default async function AdminPage() {
               {requests.map((r) => {
                 const hrs = hoursUntil(r.due_at);
                 const log = outreach.filter((o) => o.request_id === r.id);
+                const rNotes = notes.filter((n) => n.request_id === r.id);
                 return (
                   <Card key={r.id}>
                     <CardContent className="space-y-3 px-4">
@@ -73,9 +81,21 @@ export default async function AdminPage() {
                           {hrs > 0 ? `${hrs.toFixed(1)}h left` : "overdue"}
                         </Badge>
                       </div>
+                      {rNotes.length ? (
+                        <ul className="space-y-1 rounded-lg bg-muted/50 p-2 text-sm">
+                          {rNotes.map((n) => (
+                            <li key={n.id} className="whitespace-pre-wrap">
+                              <span className="text-xs text-muted-foreground">
+                                {n.source === "voice" ? "🎙" : "✍️"}{" "}
+                              </span>
+                              {n.body}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
                       <p className="text-xs text-muted-foreground">
                         {r.requester_name ?? "Client"} · {r.requester_contact} ·{" "}
-                        {r.category_slug ?? "no category"} · {r.status} · agent runs: {r.recruit_runs}
+                        {r.category_slug ?? "no category"} · {r.status} · search waves: {r.recruit_runs}
                       </p>
                       {log.length ? (
                         <ul className="space-y-1 text-xs">
@@ -97,6 +117,20 @@ export default async function AdminPage() {
                       ) : (
                         <p className="text-xs text-muted-foreground">Agent hasn&rsquo;t logged anyone yet.</p>
                       )}
+                      <div className="flex flex-wrap gap-2">
+                        {(r.status === "matched"
+                          ? [["recruiting", "Resume search"], ["closed", "Close"]]
+                          : [["matched", "Mark matched (stop search)"], ["closed", "Close"]]
+                        ).map(([status, label]) => (
+                          <form key={status} action={setHelpRequestStatus}>
+                            <input type="hidden" name="request_id" value={r.id} />
+                            <input type="hidden" name="status" value={status} />
+                            <Button type="submit" size="sm" variant="outline">
+                              {label}
+                            </Button>
+                          </form>
+                        ))}
+                      </div>
                       <form action={answerHelpRequest} className="space-y-2">
                         <input type="hidden" name="request_id" value={r.id} />
                         <textarea
@@ -186,6 +220,14 @@ type HelpRow = {
   status: string;
   due_at: string;
   recruit_runs: number;
+};
+
+type NoteRow = {
+  id: string;
+  request_id: string;
+  body: string;
+  source: string;
+  created_at: string;
 };
 
 type OutreachRow = {
