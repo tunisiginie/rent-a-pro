@@ -31,6 +31,30 @@ type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
 type Turn = { role: "user" | "assistant"; content: string };
 type OrbState = "idle" | "listening" | "thinking" | "speaking";
 
+// Obvious page commands resolve instantly on the device, no AI round trip.
+const QUICK_ROUTES: [RegExp, string, string][] = [
+  [/^(go |take me )?back( please)?$/, "back", ""],
+  [/\bscroll (all the way )?(to the )?top\b/, "scroll:top", ""],
+  [/\bscroll (all the way )?(to the )?bottom\b/, "scroll:bottom", ""],
+  [/\bscroll up\b/, "scroll:up", ""],
+  [/\bscroll( down)?\b/, "scroll:down", ""],
+  [/\b(billing|payments?|receipts?|my bookings?|appointments?)\b/, "/bookings", "Opening your bookings."],
+  [/\b(dashboard|payouts?|earnings|my availability)\b/, "/dashboard", "Opening your dashboard."],
+  [/\b(become (a|an) (pro|expert)|join as a pro)\b/, "/become-an-expert", "Here's how to join as a pro."],
+  [/\badmin\b/, "/admin", "Opening admin."],
+  [/\b(log ?in|sign in)\b/, "/login", ""],
+  [/\bsign ?up\b/, "/signup", ""],
+  [/\b(log ?out|sign ?out)\b/, "/auth/signout", ""],
+  [/^(go |take me )?(to )?(the )?home( page)?( please)?$/, "/", ""],
+];
+
+function quickRoute(text: string): { path: string; say: string } | null {
+  const t = text.toLowerCase().trim();
+  if (t.split(/\s+/).length > 6) return null; // longer sentences go to the AI
+  for (const [re, path, say] of QUICK_ROUTES) if (re.test(t)) return { path, say };
+  return null;
+}
+
 function getRecognitionCtor(): SpeechRecognitionCtor | null {
   if (typeof window === "undefined") return null;
   const w = window as unknown as {
@@ -85,6 +109,30 @@ export function VoiceOrb({
     const params = new URLSearchParams({ q });
     if (category) params.set("category", category);
     router.push(`/search?${params.toString()}`);
+    onClose?.();
+  }
+
+  function runNavigate(path: string, say: string) {
+    stoppedRef.current = true;
+    recognitionRef.current?.abort();
+    window.speechSynthesis?.cancel();
+    setState("idle");
+    if (say) setCaption(say);
+    logExperimentEvent(variant, "convert").catch(() => {});
+    if (path.startsWith("scroll:")) {
+      const h = window.innerHeight * 0.8;
+      const how = path.slice(7);
+      if (how === "top") window.scrollTo({ top: 0, behavior: "smooth" });
+      else if (how === "bottom") window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
+      else window.scrollBy({ top: how === "up" ? -h : h, behavior: "smooth" });
+    } else if (path === "back") {
+      router.back();
+    } else if (path === "/auth/signout") {
+      window.location.href = path; // route handler, not a page
+    } else {
+      router.push(path);
+    }
+    setActive(false);
     onClose?.();
   }
 
@@ -151,6 +199,12 @@ export function VoiceOrb({
   }
 
   async function handleUtterance(text: string) {
+    const quick = quickRoute(text);
+    if (quick) {
+      setTranscript(text);
+      runNavigate(quick.path, quick.say);
+      return;
+    }
     messagesRef.current = [...messagesRef.current, { role: "user", content: text }];
     setTranscript(text);
     setState("thinking");
@@ -159,7 +213,7 @@ export function VoiceOrb({
       const res = await fetch("/api/assistant", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: messagesRef.current }),
+        body: JSON.stringify({ messages: messagesRef.current, path: window.location.pathname + window.location.search }),
       });
       const data = await res.json();
       if (stoppedRef.current) return;
@@ -170,6 +224,10 @@ export function VoiceOrb({
       }
       if (data.type === "search") {
         routeToSearch(data.query, data.category);
+        return;
+      }
+      if (data.type === "navigate") {
+        runNavigate(String(data.path || "/"), String(data.say || ""));
         return;
       }
       const reply = String(data.text || "");
