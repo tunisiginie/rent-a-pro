@@ -54,8 +54,8 @@ export async function POST(request: NextRequest) {
 
   try {
     const response = await client.messages.create({
-      model: "claude-opus-4-8",
-      max_tokens: 512,
+      model: process.env.ASSISTANT_MODEL || "claude-haiku-4-5",
+      max_tokens: 200,
       system,
       tools: [
         {

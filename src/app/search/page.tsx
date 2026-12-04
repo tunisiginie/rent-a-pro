@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { after } from "next/server";
 import { Clock, SearchX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -45,16 +46,17 @@ export default async function SearchPage({
 
   // Auto-alert the owner only when we truly have nothing (no-ops without RESEND_API_KEY).
   if (!hasAny && (q || category)) {
-    await sendDemandEmail({
-      query: q ?? null,
-      categorySlug: category ?? null,
-      autoTriggered: true,
-    });
+    after(() =>
+      sendDemandEmail({
+        query: q ?? null,
+        categorySlug: category ?? null,
+        autoTriggered: true,
+      }),
+    );
   }
 
   const requestParams = new URLSearchParams();
   if (q) requestParams.set("q", q);
-  if (category) requestParams.set("category", category);
   const requestHref = `/request${requestParams.size ? `?${requestParams}` : ""}`;
 
   const [first, ...rest] = experts;

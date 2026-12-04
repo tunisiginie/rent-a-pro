@@ -1,4 +1,3 @@
-import { getCategories } from "@/lib/queries";
 import { submitHelpRequest } from "@/lib/actions/help-request";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,11 +10,9 @@ export const metadata = { title: "Ask a pro | Rent a Pro" };
 export default async function RequestPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; category?: string }>;
+  searchParams: Promise<{ q?: string }>;
 }) {
-  const { q, category } = await searchParams;
-  const categories = await getCategories();
-  const prefillCategory = categories.some((c) => c.slug === category) ? category : "";
+  const { q } = await searchParams;
 
   return (
     <div className="mx-auto max-w-xl px-4 py-10">
@@ -39,22 +36,6 @@ export default async function RequestPage({
           />
         </div>
 
-        <div className="space-y-1.5">
-          <Label htmlFor="category">Category</Label>
-          <select
-            id="category"
-            name="category"
-            defaultValue={prefillCategory}
-            className="h-10 w-full rounded-lg border border-input bg-input/30 px-2 text-base"
-          >
-            <option value="">Not sure</option>
-            {categories.map((c) => (
-              <option key={c.slug} value={c.slug}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">

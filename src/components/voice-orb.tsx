@@ -40,7 +40,16 @@ function getRecognitionCtor(): SpeechRecognitionCtor | null {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }
 
-export function VoiceOrb({ variant }: { variant: string }) {
+export function VoiceOrb({
+  variant,
+  autoStart = false,
+  onClose,
+}: {
+  variant: string;
+  /** Start listening as soon as it mounts (header voice button). */
+  autoStart?: boolean;
+  onClose?: () => void;
+}) {
   const router = useRouter();
   const [active, setActive] = useState(false);
   const [state, setState] = useState<OrbState>("idle");
@@ -76,6 +85,7 @@ export function VoiceOrb({ variant }: { variant: string }) {
     const params = new URLSearchParams({ q });
     if (category) params.set("category", category);
     router.push(`/search?${params.toString()}`);
+    onClose?.();
   }
 
   function startListening() {
@@ -95,17 +105,24 @@ export function VoiceOrb({ variant }: { variant: string }) {
     setTranscript("");
 
     let finalText = "";
+    let silence: ReturnType<typeof setTimeout> | undefined;
     recognition.onresult = (e) => {
       let interim = "";
+      finalText = "";
       for (let i = 0; i < e.results.length; i++) {
         const r = e.results[i];
         if (r.isFinal) finalText += r[0].transcript;
         else interim += r[0].transcript;
       }
+      setCaption("");
       setTranscript(finalText || interim);
+      // Don't wait for the browser's slow end-of-speech detection: 0.9s of quiet ends the turn.
+      clearTimeout(silence);
+      silence = setTimeout(() => recognition.stop(), 900);
     };
     recognition.onerror = () => {};
     recognition.onend = () => {
+      clearTimeout(silence);
       if (stoppedRef.current) return;
       const text = finalText.trim();
       if (text) void handleUtterance(text);
@@ -178,13 +195,19 @@ export function VoiceOrb({ variant }: { variant: string }) {
     const hasVoice = Boolean(getRecognitionCtor());
     setVoiceMode(hasVoice);
     voiceModeRef.current = hasVoice;
-    const greeting = "How can I help you?";
-    if (hasVoice) {
-      speak(greeting, startListening);
-    } else {
-      speak(greeting, () => setState("idle"));
-    }
+    // Listen right away; the greeting is shown, not spoken, so there's no wait.
+    setCaption("How can I help?");
+    if (hasVoice) startListening();
+    else setState("idle");
   }
+
+  const activateRef = useRef(activate);
+  useEffect(() => {
+    activateRef.current = activate;
+  });
+  useEffect(() => {
+    if (autoStart) activateRef.current();
+  }, [autoStart]);
 
   function close() {
     stoppedRef.current = true;
@@ -194,6 +217,7 @@ export function VoiceOrb({ variant }: { variant: string }) {
     setState("idle");
     setCaption("");
     setTranscript("");
+    onClose?.();
   }
 
   function onTypedSubmit(e: React.FormEvent) {

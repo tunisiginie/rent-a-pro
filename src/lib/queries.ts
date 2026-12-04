@@ -1,6 +1,7 @@
 // Server-side read helpers. Safe to call from Server Components / Route Handlers.
 // When Supabase isn't configured yet they return empty results so the UI still renders.
 
+import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/client";
 import type {
@@ -21,7 +22,7 @@ export type BookingWithExpert = BookingWithService & {
   expert_profiles: Pick<ExpertProfile, "display_name" | "photo_url"> | null;
 };
 
-export async function getCategories(): Promise<Category[]> {
+export const getCategories = cache(async (): Promise<Category[]> => {
   if (!isSupabaseConfigured()) return [];
   const supabase = await createClient();
   const { data } = await supabase
@@ -29,7 +30,7 @@ export async function getCategories(): Promise<Category[]> {
     .select("*")
     .order("sort_order");
   return (data as Category[]) ?? [];
-}
+});
 
 export interface ExpertSearchParams {
   q?: string;

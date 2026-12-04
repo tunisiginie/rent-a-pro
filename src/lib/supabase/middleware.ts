@@ -12,6 +12,12 @@ export async function updateSession(request: NextRequest) {
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !key) return response; // not configured yet — no-op
 
+  // Signed-out visitors have no session to refresh: skip the network round trip.
+  const hasSession = request.cookies
+    .getAll()
+    .some((c) => c.name.startsWith("sb-") && c.name.includes("auth-token"));
+  if (!hasSession) return response;
+
   const supabase = createServerClient(url, key, {
     cookies: {
       getAll() {
