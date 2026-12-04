@@ -1,6 +1,8 @@
 import { requireAdmin } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { approveExpert, rejectExpert } from "@/lib/actions/admin";
+import { answerHelpRequest } from "@/lib/actions/help-request";
+import { MIN_PROS } from "@/lib/recruiter";
 import type { ExpertProfile } from "@/lib/types";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -12,6 +14,9 @@ export default async function AdminPage() {
 
   const hasServiceRole = Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY);
   let pending: ExpertProfile[] = [];
+  let requests: HelpRow[] = [];
+  let outreach: OutreachRow[] = [];
+  let approvedCount = 0;
   if (hasServiceRole) {
     const admin = createAdminClient();
     const { data } = await admin
@@ -20,10 +25,99 @@ export default async function AdminPage() {
       .eq("status", "pending")
       .order("created_at");
     pending = (data as ExpertProfile[]) ?? [];
+
+    const [{ data: reqs }, { data: out }, { count }] = await Promise.all([
+      admin
+        .from("help_requests")
+        .select("*")
+        .not("status", "in", "(answered,closed)")
+        .order("due_at")
+        .limit(50),
+      admin
+        .from("recruit_outreach")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(200),
+      admin
+        .from("expert_profiles")
+        .select("id", { count: "exact", head: true })
+        .eq("status", "approved"),
+    ]);
+    requests = (reqs as HelpRow[]) ?? [];
+    outreach = (out as OutreachRow[]) ?? [];
+    approvedCount = count ?? 0;
   }
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-8">
+      {hasServiceRole ? (
+        <section className="mb-10">
+          <h1 className="text-2xl font-semibold">Open requests</h1>
+          <p className="mb-4 text-sm text-muted-foreground">
+            {approvedCount} approved pros on file (agent recruits whenever a request has
+            fewer than {MIN_PROS} matching pros).
+          </p>
+          {requests.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No open requests.</p>
+          ) : (
+            <div className="space-y-3">
+              {requests.map((r) => {
+                const hrs = hoursUntil(r.due_at);
+                const log = outreach.filter((o) => o.request_id === r.id);
+                return (
+                  <Card key={r.id}>
+                    <CardContent className="space-y-3 px-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <p className="whitespace-pre-wrap text-sm">{r.need_text}</p>
+                        <Badge variant={hrs < 3 ? "destructive" : "secondary"} className="shrink-0">
+                          {hrs > 0 ? `${hrs.toFixed(1)}h left` : "overdue"}
+                        </Badge>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {r.requester_name ?? "Client"} · {r.requester_contact} ·{" "}
+                        {r.category_slug ?? "no category"} · {r.status} · agent runs: {r.recruit_runs}
+                      </p>
+                      {log.length ? (
+                        <ul className="space-y-1 text-xs">
+                          {log.map((o) => (
+                            <li key={o.id}>
+                              <span className="font-medium">{o.name}</span> ({o.kind}, {o.status})
+                              {o.contact ? ` · ${o.contact}` : ""}
+                              {o.source_url && o.source_url.startsWith("https://") ? (
+                                <>
+                                  {" · "}
+                                  <a href={o.source_url} target="_blank" rel="noreferrer" className="underline">
+                                    source
+                                  </a>
+                                </>
+                              ) : null}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="text-xs text-muted-foreground">Agent hasn&rsquo;t logged anyone yet.</p>
+                      )}
+                      <form action={answerHelpRequest} className="space-y-2">
+                        <input type="hidden" name="request_id" value={r.id} />
+                        <textarea
+                          name="answer_text"
+                          rows={3}
+                          placeholder="Paste the pro's answer to publish it to the client"
+                          className="w-full rounded-lg border border-input bg-input/30 px-3 py-2 text-sm"
+                        />
+                        <Button type="submit" size="sm">
+                          Publish answer
+                        </Button>
+                      </form>
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      ) : null}
+
       <h1 className="mb-6 text-2xl font-semibold">Pending experts</h1>
 
       {!hasServiceRole ? (
@@ -81,4 +175,29 @@ export default async function AdminPage() {
       )}
     </div>
   );
+}
+
+type HelpRow = {
+  id: string;
+  need_text: string;
+  category_slug: string | null;
+  requester_name: string | null;
+  requester_contact: string;
+  status: string;
+  due_at: string;
+  recruit_runs: number;
+};
+
+type OutreachRow = {
+  id: string;
+  request_id: string | null;
+  kind: string;
+  name: string;
+  contact: string | null;
+  source_url: string | null;
+  status: string;
+};
+
+function hoursUntil(iso: string) {
+  return (Date.parse(iso) - Date.now()) / 36e5;
 }

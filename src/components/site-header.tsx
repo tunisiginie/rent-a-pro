@@ -19,6 +19,9 @@ export async function SiteHeader() {
         </Link>
 
         <nav className="flex items-center gap-2">
+          <Button variant="outline" size="sm" render={<Link href="/request" />}>
+            Ask a pro
+          </Button>
           {profile ? (
             <UserMenu
               email={profile.email}

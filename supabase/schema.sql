@@ -440,3 +440,75 @@ create policy "Leads readable by admin" on public.leads
   for select using (
     exists (select 1 from public.profiles p where p.id = auth.uid() and p.is_admin)
   );
+
+-- =========================================================================
+-- HELP REQUESTS  (a client's question; must get an answer within 12h)
+-- Inserts go through a server action with the service role; the client
+-- tracks their request by its unguessable id.
+-- =========================================================================
+create table if not exists public.help_requests (
+  id                    uuid primary key default gen_random_uuid(),
+  need_text             text not null,
+  category_slug         text,
+  requester_name        text,
+  requester_contact     text not null,
+  requester_id          uuid references auth.users (id) on delete set null,
+  status                text not null default 'open', -- open | recruiting | matched | answered | escalated | closed
+  pro_count_at_open     int,
+  recruiting_started_at timestamptz,
+  last_recruit_at       timestamptz,
+  recruit_runs          int not null default 0,
+  escalated_at          timestamptz,
+  matched_expert_id     uuid references public.expert_profiles (id) on delete set null,
+  answer_text           text,
+  answered_at           timestamptz,
+  due_at                timestamptz not null default (now() + interval '12 hours'),
+  created_at            timestamptz not null default now(),
+  updated_at            timestamptz not null default now()
+);
+
+create index if not exists help_requests_status_idx on public.help_requests (status, due_at);
+
+drop trigger if exists help_requests_touch on public.help_requests;
+create trigger help_requests_touch before update on public.help_requests
+  for each row execute function public.touch_updated_at();
+
+alter table public.help_requests enable row level security;
+
+drop policy if exists "Help requests readable by admin" on public.help_requests;
+create policy "Help requests readable by admin" on public.help_requests
+  for select using (
+    exists (select 1 from public.profiles p where p.id = auth.uid() and p.is_admin)
+  );
+
+-- =========================================================================
+-- RECRUIT OUTREACH  (log of every pro the recruiter agent found / contacted)
+-- =========================================================================
+create table if not exists public.recruit_outreach (
+  id                  uuid primary key default gen_random_uuid(),
+  request_id          uuid references public.help_requests (id) on delete cascade,
+  directory_expert_id uuid references public.directory_experts (id) on delete set null,
+  expert_id           uuid references public.expert_profiles (id) on delete set null,
+  kind                text not null default 'recruit', -- recruit (new pro) | notify (existing pro)
+  name                text not null,
+  contact             text,
+  source_url          text,
+  status              text not null default 'found',   -- found | emailed | queued | joined | declined
+  note                text,
+  created_at          timestamptz not null default now()
+);
+
+create index if not exists recruit_outreach_request_idx on public.recruit_outreach (request_id, created_at);
+
+alter table public.recruit_outreach enable row level security;
+
+drop policy if exists "Recruit outreach readable by admin" on public.recruit_outreach;
+create policy "Recruit outreach readable by admin" on public.recruit_outreach
+  for select using (
+    exists (select 1 from public.profiles p where p.id = auth.uid() and p.is_admin)
+  );
+
+-- Idempotent column additions for existing deployments.
+alter table public.help_requests
+  add column if not exists last_recruit_at timestamptz,
+  add column if not exists recruit_runs int not null default 0;
