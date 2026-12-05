@@ -380,27 +380,27 @@ export function VoiceOrb({
         onClick={active ? close : activate}
         aria-label={active ? "Stop voice assistant" : "Start voice assistant"}
         className="group relative flex aspect-square items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-        style={{ width: "min(92vw, 62vh, 560px)" }}
+        style={{ width: "min(94vw, 58vh, 560px)" }}
       >
         {energized ? (
           <>
-            <span className="absolute size-[88%] rounded-full bg-primary/30 orb-ring" />
+            <span className="absolute size-[84%] rounded-full bg-primary/30 orb-ring" />
             <span
-              className="absolute size-[88%] rounded-full bg-primary/20 orb-ring"
+              className="absolute size-[84%] rounded-full bg-primary/20 orb-ring"
               style={{ animationDelay: "0.6s" }}
             />
           </>
         ) : null}
 
         <span
-          className={`relative size-[90%] transition-transform ${
+          className={`relative size-[84%] transition-transform ${
             energized ? "orb-alive-fast" : "orb-alive"
           }`}
         >
           {/* Transparent cosmic-sphere floating freely; drop-shadow hugs the sphere's shape (no box/circle) */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src="/orb.png"
+            src="/orb-tight.png"
             alt=""
             className={`size-full object-contain transition-opacity ${
               thinking ? "opacity-70" : "opacity-100"
