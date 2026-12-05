@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { siteUrl } from "@/lib/url";
 import { FROM_EMAIL } from "@/lib/email-from";
+import { backfillLogos, collectLogo } from "@/lib/logos";
 
 // Recruiter agent.
 // Fires when a client submits a help request (and again from the hourly cron).
@@ -293,6 +294,7 @@ export async function runRecruiter(requestId: string, reason: "new" | "cron" | "
         })
         .select("id")
         .single();
+      if (dir?.id) await collectLogo(dir.id, f.website_url ?? null).catch(() => null);
 
       let status = "found";
       if (f.public_email && canEmailOutsiders()) {
@@ -427,5 +429,8 @@ export async function sweepRequests() {
     const fu = await followUps(req);
     results.push({ id: req.id, action: `wave-check${fu ? `, ${fu} follow-ups` : ""}` });
   }
+  // Keep pulling logos for listings that don't have one yet.
+  const logos = await backfillLogos(25, 90_000).catch(() => null);
+  if (logos) results.push({ id: "logos", action: `found ${logos.found}/${logos.tried}, ${logos.remaining} left` });
   return results;
 }

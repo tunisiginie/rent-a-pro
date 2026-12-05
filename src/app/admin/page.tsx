@@ -1,6 +1,6 @@
 import { requireAdmin } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { approveExpert, rejectExpert } from "@/lib/actions/admin";
+import { approveExpert, rejectExpert, fetchProLogos } from "@/lib/actions/admin";
 import { answerHelpRequest, setHelpRequestStatus } from "@/lib/actions/help-request";
 import { MIN_PROS } from "@/lib/recruiter";
 import type { ExpertProfile } from "@/lib/types";
@@ -151,6 +151,15 @@ export default async function AdminPage() {
           )}
         </section>
       ) : null}
+
+      <form action={fetchProLogos} className="mb-8 flex items-center justify-between gap-3 rounded-xl border border-border p-4">
+        <p className="text-sm text-muted-foreground">
+          Pro logos are pulled from each pro&rsquo;s website automatically every sweep.
+        </p>
+        <Button type="submit" size="sm" variant="outline">
+          Fetch logos now
+        </Button>
+      </form>
 
       <h1 className="mb-6 text-2xl font-semibold">Pending experts</h1>
 

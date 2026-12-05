@@ -27,3 +27,13 @@ export async function approveExpert(formData: FormData) {
 export async function rejectExpert(formData: FormData) {
   await setExpertStatus(String(formData.get("expert_id")), "rejected");
 }
+
+
+/** Admin: pull logos for listings that don't have one yet (also runs in the hourly sweep). */
+export async function fetchProLogos() {
+  const profile = await getProfile();
+  if (!profile?.is_admin) throw new Error("Not authorized.");
+  const { backfillLogos } = await import("@/lib/logos");
+  await backfillLogos(40, 50_000);
+  revalidatePath("/admin");
+}

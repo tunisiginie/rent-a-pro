@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Briefcase, MapPin, ExternalLink } from "lucide-react";
 import { getDirectoryExpert } from "@/lib/queries";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { RequestToBook } from "@/components/request-to-book";
@@ -24,6 +24,9 @@ export default async function DirectoryProfilePage({
       {/* Header */}
       <div className="flex items-start gap-4">
         <Avatar className="size-20 shrink-0 ring-2 ring-border">
+          {expert.photo_url ? (
+            <AvatarImage src={expert.photo_url} alt="" className="bg-white object-contain p-1.5" />
+          ) : null}
           <AvatarFallback className="text-xl">
             {expert.display_name.slice(0, 2).toUpperCase()}
           </AvatarFallback>
