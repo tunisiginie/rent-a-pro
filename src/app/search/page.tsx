@@ -11,7 +11,6 @@ import {
   getRandomDirectoryExperts,
   searchExperts,
 } from "@/lib/queries";
-import { sendDemandEmail } from "@/lib/email";
 import { SearchBar } from "@/components/search-bar";
 import { ExpertCard } from "@/components/expert-card";
 import { FeaturedExpertCard } from "@/components/featured-expert-card";
@@ -49,17 +48,6 @@ export default async function SearchPage({
   const [closest, randomPros] = hasAny
     ? [[], []]
     : await Promise.all([getClosestExperts(category), getRandomDirectoryExperts(6)]);
-
-  // Auto-alert the owner only when we truly have nothing (no-ops without RESEND_API_KEY).
-  if (!hasAny && (q || category) && !isPrefetch(await headers())) {
-    after(() =>
-      sendDemandEmail({
-        query: q ?? null,
-        categorySlug: category ?? null,
-        autoTriggered: true,
-      }),
-    );
-  }
 
   const requestParams = new URLSearchParams();
   if (q) requestParams.set("q", q);
