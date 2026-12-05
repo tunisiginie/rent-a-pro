@@ -20,14 +20,14 @@ function RotatingPrompt() {
       setTimeout(() => {
         setI((n) => (n + 1) % PROMPTS.length);
         setShow(true);
-      }, 400);
-    }, 3000);
+      }, 500);
+    }, 5000);
     return () => clearInterval(id);
   }, []);
   return (
     <p
       aria-live="polite"
-      className={`min-h-7 text-center text-lg font-medium text-foreground/90 transition-all duration-400 sm:text-xl ${
+      className={`min-h-7 text-center text-lg font-medium text-foreground/90 transition-all duration-500 sm:text-xl ${
         show ? "translate-y-0 opacity-100" : "translate-y-1 opacity-0"
       }`}
     >
