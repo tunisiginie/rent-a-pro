@@ -8,6 +8,34 @@ import { logExperimentEvent } from "@/lib/actions/experiment";
 import { VoiceMeter } from "@/components/voice-meter";
 import { getMicStream, releaseMic } from "@/lib/mic";
 
+// Rotating prompt under the orb at rest, so it's obvious what to do.
+const PROMPTS = ["What's your problem?", "What do you need?", "Your problem is my command."];
+
+function RotatingPrompt() {
+  const [i, setI] = useState(0);
+  const [show, setShow] = useState(true);
+  useEffect(() => {
+    const id = setInterval(() => {
+      setShow(false);
+      setTimeout(() => {
+        setI((n) => (n + 1) % PROMPTS.length);
+        setShow(true);
+      }, 400);
+    }, 3000);
+    return () => clearInterval(id);
+  }, []);
+  return (
+    <p
+      aria-live="polite"
+      className={`min-h-7 text-center text-lg font-medium text-foreground/90 transition-all duration-400 sm:text-xl ${
+        show ? "translate-y-0 opacity-100" : "translate-y-1 opacity-0"
+      }`}
+    >
+      {PROMPTS[i]}
+    </p>
+  );
+}
+
 // How long the user can pause mid-thought before the turn ends.
 const SILENCE_MS = 5000;
 
@@ -425,6 +453,8 @@ export function VoiceOrb({
           ) : null}
         </span>
       </button>
+
+      {!active ? <RotatingPrompt /> : null}
 
       {active ? (
         <div className="flex w-full max-w-md flex-col items-center gap-3">
