@@ -20,7 +20,7 @@ export const validUnsubscribe = (id: string, t: string) => sign(id) === t;
 // Signature details (public business info).
 const SENDER_NAME = "Manet from Rent a Pro";
 const BUSINESS_ADDRESS = process.env.INTRO_MAILING_ADDRESS || "1261 Jackson St, San Francisco, CA 94109";
-const BUSINESS_PHONE = process.env.INTRO_PHONE || "";
+const BUSINESS_PHONE = process.env.INTRO_PHONE || "(707) 494-9005";
 
 export function introEmail(name: string, id: string) {
   const first = name.split(/\s+/)[0];
