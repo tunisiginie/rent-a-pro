@@ -379,20 +379,21 @@ export function VoiceOrb({
         type="button"
         onClick={active ? close : activate}
         aria-label={active ? "Stop voice assistant" : "Start voice assistant"}
-        className="group relative flex size-80 items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:size-96"
+        className="group relative flex aspect-square items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        style={{ width: "min(92vw, 62vh, 560px)" }}
       >
         {energized ? (
           <>
-            <span className="absolute size-72 rounded-full bg-primary/30 orb-ring sm:size-88" />
+            <span className="absolute size-[88%] rounded-full bg-primary/30 orb-ring" />
             <span
-              className="absolute size-72 rounded-full bg-primary/20 orb-ring sm:size-88"
+              className="absolute size-[88%] rounded-full bg-primary/20 orb-ring"
               style={{ animationDelay: "0.6s" }}
             />
           </>
         ) : null}
 
         <span
-          className={`relative size-72 transition-transform sm:size-88 ${
+          className={`relative size-[90%] transition-transform ${
             energized ? "orb-alive-fast" : "orb-alive"
           }`}
         >
@@ -410,10 +411,18 @@ export function VoiceOrb({
               }))`,
             }}
           />
-          {/* "Tap to talk" cue — hidden until hover so the orb stays clean at rest */}
-          <span className="absolute inset-0 flex items-center justify-center text-white opacity-0 transition-opacity group-hover:opacity-80">
-            <Mic className={`size-12 drop-shadow ${thinking ? "animate-pulse" : ""}`} />
-          </span>
+          {/* Floating "Talk" cue: see-through, drifts up and down over the orb at rest */}
+          {!active ? (
+            <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <span className="talk-float flex items-center gap-2 rounded-full border border-white/25 bg-white/10 px-5 py-2 text-lg font-medium tracking-wide text-white/85 shadow-lg backdrop-blur-sm sm:text-xl">
+                <Mic className="size-5" /> Talk
+              </span>
+            </span>
+          ) : thinking ? (
+            <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-white/80">
+              <Mic className="size-12 animate-pulse drop-shadow" />
+            </span>
+          ) : null}
         </span>
       </button>
 

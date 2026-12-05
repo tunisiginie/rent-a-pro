@@ -184,6 +184,16 @@
   .orb-ring {
     animation: orb-ring 1.8s ease-out infinite;
   }
+  @keyframes talk-float {
+    0%, 100% { transform: translateY(-10px); }
+    50% { transform: translateY(10px); }
+  }
+  .talk-float {
+    animation: talk-float 3.2s ease-in-out infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .talk-float { animation: none; }
+  }
   .orb-alive {
     animation: orb-alive 7s ease-in-out infinite;
   }
