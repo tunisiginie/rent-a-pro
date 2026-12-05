@@ -103,7 +103,10 @@ export async function sendIntroBatch(limit = INTRO_DAILY_CAP) {
         subject,
         text,
         reply_to: process.env.DEMAND_NOTIFICATION_EMAIL || "mbyazidi@gmail.com",
-        headers: { "List-Unsubscribe": `<${unsubscribeUrl(p.id)}>` },
+        headers: {
+          "List-Unsubscribe": `<${unsubscribeUrl(p.id).replace("/unsubscribe?", "/api/unsubscribe?")}>`,
+          "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+        },
       }),
     }).catch(() => null);
     const ok = Boolean(res?.ok);
