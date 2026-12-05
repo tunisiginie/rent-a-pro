@@ -6,6 +6,10 @@ import { Mic, X, Send } from "lucide-react";
 import { pushRecentSearch } from "@/lib/recents";
 import { logExperimentEvent } from "@/lib/actions/experiment";
 import { VoiceMeter } from "@/components/voice-meter";
+import { getMicStream, releaseMic } from "@/lib/mic";
+
+// How long the user can pause mid-thought before the turn ends.
+const SILENCE_MS = 5000;
 
 // Minimal Web Speech API typings (not in the standard DOM lib).
 interface SpeechRecognitionResultLike {
@@ -13,6 +17,7 @@ interface SpeechRecognitionResultLike {
   isFinal: boolean;
 }
 interface SpeechRecognitionEventLike {
+  resultIndex: number;
   results: ArrayLike<SpeechRecognitionResultLike>;
 }
 interface SpeechRecognitionLike {
@@ -24,7 +29,7 @@ interface SpeechRecognitionLike {
   abort(): void;
   onresult: ((e: SpeechRecognitionEventLike) => void) | null;
   onend: (() => void) | null;
-  onerror: (() => void) | null;
+  onerror: ((e: { error?: string }) => void) | null;
 }
 type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
 
@@ -86,19 +91,34 @@ export function VoiceOrb({
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const stoppedRef = useRef(false);
   const voiceModeRef = useRef(true);
+  // One recognition session per tap (continuous); turns are carved out of it.
+  const listeningRef = useRef(false);
+  const turnStartRef = useRef(0); // result index where the current turn begins
+  const resultsLenRef = useRef(0);
+  const endTurnRef = useRef<() => void>(() => {});
+  const silenceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
     return () => {
       stoppedRef.current = true;
       recognitionRef.current?.abort();
+      releaseMic();
       if (typeof window !== "undefined") window.speechSynthesis?.cancel();
     };
   }, []);
 
+  function stopSession() {
+    stoppedRef.current = true;
+    listeningRef.current = false;
+    clearTimeout(silenceRef.current);
+    recognitionRef.current?.abort();
+    recognitionRef.current = null;
+    releaseMic();
+  }
+
   function routeToSearch(query: string, category?: string | null) {
     const q = query.trim();
-    stoppedRef.current = true;
-    recognitionRef.current?.abort();
+    stopSession();
     window.speechSynthesis?.cancel();
     if (!q) {
       setActive(false);
@@ -108,13 +128,19 @@ export function VoiceOrb({
     logExperimentEvent(variant, "convert").catch(() => {});
     const params = new URLSearchParams({ q });
     if (category) params.set("category", category);
+    // Everything they said, so a 12h request (if there's no match) starts with their words.
+    const said = messagesRef.current
+      .filter((m) => m.role === "user")
+      .map((m) => m.content)
+      .join(" ")
+      .trim();
+    if (said && said.toLowerCase() !== q.toLowerCase()) params.set("ctx", said.slice(0, 800));
     router.push(`/search?${params.toString()}`);
     onClose?.();
   }
 
   function runNavigate(path: string, say: string) {
-    stoppedRef.current = true;
-    recognitionRef.current?.abort();
+    stopSession();
     window.speechSynthesis?.cancel();
     setState("idle");
     if (say) setCaption(say);
@@ -136,7 +162,8 @@ export function VoiceOrb({
     onClose?.();
   }
 
-  function startListening() {
+  /** Open the mic once and keep one continuous recognition running while voice mode is on. */
+  function openSession() {
     const Ctor = getRecognitionCtor();
     if (!Ctor) {
       setVoiceMode(false);
@@ -144,39 +171,92 @@ export function VoiceOrb({
       setState("idle");
       return;
     }
+    // One shared mic stream for the whole session (no repeat prompts). Not awaited:
+    // recognition must start inside the tap so mobile browsers allow it.
+    void getMicStream();
+
     const recognition = new Ctor();
     recognition.lang = "en-US";
-    recognition.continuous = false;
+    recognition.continuous = true;
     recognition.interimResults = true;
     recognitionRef.current = recognition;
-    setState("listening");
-    setTranscript("");
 
-    let finalText = "";
-    let silence: ReturnType<typeof setTimeout> | undefined;
     recognition.onresult = (e) => {
+      resultsLenRef.current = e.results.length;
+      // While thinking/speaking, ignore audio (incl. our own voice) and move the turn start.
+      if (!listeningRef.current) {
+        turnStartRef.current = e.results.length;
+        return;
+      }
+      let finals = "";
       let interim = "";
-      finalText = "";
-      for (let i = 0; i < e.results.length; i++) {
+      for (let i = turnStartRef.current; i < e.results.length; i++) {
         const r = e.results[i];
-        if (r.isFinal) finalText += r[0].transcript;
+        if (r.isFinal) finals += r[0].transcript;
         else interim += r[0].transcript;
       }
+      const heard = `${finals} ${interim}`.trim();
+      if (!heard) return;
       setCaption("");
-      setTranscript(finalText || interim);
-      // Don't wait for the browser's slow end-of-speech detection: 0.9s of quiet ends the turn.
-      clearTimeout(silence);
-      silence = setTimeout(() => recognition.stop(), 900);
+      setTranscript(heard);
+      // Wait SILENCE_MS of quiet before ending the turn, so pauses don't cut you off.
+      clearTimeout(silenceRef.current);
+      silenceRef.current = setTimeout(() => endTurnRef.current(), SILENCE_MS);
+      endTurnRef.current = () => {
+        clearTimeout(silenceRef.current);
+        if (!listeningRef.current) return;
+        listeningRef.current = false;
+        turnStartRef.current = resultsLenRef.current;
+        const text = heard.trim();
+        if (text) void handleUtterance(text);
+        else setState("idle");
+      };
     };
-    recognition.onerror = () => {};
+    let restarts = 0;
+    recognition.onerror = (e) => {
+      if (e?.error === "not-allowed" || e?.error === "service-not-allowed") {
+        // Mic blocked: fall back to typing instead of looping.
+        stoppedRef.current = true;
+        setVoiceMode(false);
+        voiceModeRef.current = false;
+        setState("idle");
+      }
+    };
     recognition.onend = () => {
-      clearTimeout(silence);
+      if (++restarts > 20) return; // safety net against a restart loop
+      // Browsers end long sessions on their own; quietly restart (permission is already granted).
       if (stoppedRef.current) return;
-      const text = finalText.trim();
-      if (text) void handleUtterance(text);
-      else setState("idle");
+      turnStartRef.current = 0;
+      resultsLenRef.current = 0;
+      try {
+        recognition.start();
+      } catch {
+        /* already starting */
+      }
     };
-    recognition.start();
+    try {
+      recognition.start();
+    } catch {
+      /* ignore */
+    }
+    startListening();
+  }
+
+  /** Begin a new listening turn on the running session. */
+  function startListening() {
+    if (!recognitionRef.current) {
+      openSession();
+      return;
+    }
+    turnStartRef.current = resultsLenRef.current;
+    listeningRef.current = true;
+    setState("listening");
+    setTranscript("");
+  }
+
+  /** "I'm done talking" — end the turn now instead of waiting out the silence window. */
+  function finishTurn() {
+    endTurnRef.current();
   }
 
   function speak(text: string, onDone: () => void) {
@@ -199,6 +279,7 @@ export function VoiceOrb({
   }
 
   async function handleUtterance(text: string) {
+    listeningRef.current = false;
     const quick = quickRoute(text);
     if (quick) {
       setTranscript(text);
@@ -255,7 +336,8 @@ export function VoiceOrb({
     voiceModeRef.current = hasVoice;
     // Listen right away; the greeting is shown, not spoken, so there's no wait.
     setCaption("How can I help?");
-    if (hasVoice) startListening();
+    recognitionRef.current = null;
+    if (hasVoice) openSession();
     else setState("idle");
   }
 
@@ -268,8 +350,7 @@ export function VoiceOrb({
   }, [autoStart]);
 
   function close() {
-    stoppedRef.current = true;
-    recognitionRef.current?.abort();
+    stopSession();
     window.speechSynthesis?.cancel();
     setActive(false);
     setState("idle");
@@ -298,20 +379,20 @@ export function VoiceOrb({
         type="button"
         onClick={active ? close : activate}
         aria-label={active ? "Stop voice assistant" : "Start voice assistant"}
-        className="group relative flex size-64 items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:size-72"
+        className="group relative flex size-80 items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:size-96"
       >
         {energized ? (
           <>
-            <span className="absolute size-56 rounded-full bg-primary/30 orb-ring sm:size-64" />
+            <span className="absolute size-72 rounded-full bg-primary/30 orb-ring sm:size-88" />
             <span
-              className="absolute size-56 rounded-full bg-primary/20 orb-ring sm:size-64"
+              className="absolute size-72 rounded-full bg-primary/20 orb-ring sm:size-88"
               style={{ animationDelay: "0.6s" }}
             />
           </>
         ) : null}
 
         <span
-          className={`relative size-56 transition-transform sm:size-64 ${
+          className={`relative size-72 transition-transform sm:size-88 ${
             energized ? "orb-alive-fast" : "orb-alive"
           }`}
         >
@@ -331,7 +412,7 @@ export function VoiceOrb({
           />
           {/* "Tap to talk" cue — hidden until hover so the orb stays clean at rest */}
           <span className="absolute inset-0 flex items-center justify-center text-white opacity-0 transition-opacity group-hover:opacity-80">
-            <Mic className={`size-10 drop-shadow ${thinking ? "animate-pulse" : ""}`} />
+            <Mic className={`size-12 drop-shadow ${thinking ? "animate-pulse" : ""}`} />
           </span>
         </span>
       </button>
@@ -339,6 +420,15 @@ export function VoiceOrb({
       {active ? (
         <div className="flex w-full max-w-md flex-col items-center gap-3">
           {listening ? <VoiceMeter active={listening} /> : null}
+          {listening && transcript ? (
+            <button
+              type="button"
+              onClick={finishTurn}
+              className="flex items-center gap-1.5 rounded-full bg-primary px-4 py-1.5 text-sm font-medium text-primary-foreground"
+            >
+              <Send className="size-3.5" /> Done
+            </button>
+          ) : null}
           <p className="min-h-5 text-center text-sm">
             {thinking ? (
               <span className="text-muted-foreground">Thinking&hellip;</span>

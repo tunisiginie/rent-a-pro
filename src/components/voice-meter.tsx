@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { getMicStream } from "@/lib/mic";
 
 const BARS = 32;
 const MIN_PX = 3; // silent baseline -> reads as a straight line
@@ -41,11 +42,13 @@ export function VoiceMeter({ active }: { active: boolean }) {
         return;
       }
       try {
-        stream = await md.getUserMedia({ audio: true });
-        if (cancelled) {
-          stream.getTracks().forEach((t) => t.stop());
+        // Shared stream: no new permission prompt per turn.
+        stream = await getMicStream();
+        if (!stream) {
+          setFallback(true);
           return;
         }
+        if (cancelled) return;
         ctx = new AC();
         const source = ctx.createMediaStreamSource(stream);
         const analyser = ctx.createAnalyser();
@@ -83,8 +86,7 @@ export function VoiceMeter({ active }: { active: boolean }) {
     return () => {
       cancelled = true;
       cancelAnimationFrame(raf);
-      stream?.getTracks().forEach((t) => t.stop());
-      ctx?.close().catch(() => {});
+      ctx?.close().catch(() => {}); // the shared stream stays open; voice mode releases it
     };
   }, [active]);
 

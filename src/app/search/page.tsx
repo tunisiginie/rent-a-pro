@@ -25,11 +25,12 @@ export default async function SearchPage({
   searchParams: Promise<{
     q?: string;
     category?: string;
+    ctx?: string;
     available?: string;
     sort?: string;
   }>;
 }) {
-  const { q, category, available, sort } = await searchParams;
+  const { q, category, ctx, available, sort } = await searchParams;
   const [experts, directory, categories] = await Promise.all([
     searchExperts({
       q,
@@ -60,6 +61,8 @@ export default async function SearchPage({
 
   const requestParams = new URLSearchParams();
   if (q) requestParams.set("q", q);
+  // What they said to the voice orb: becomes the brief we send to pros.
+  if (ctx) requestParams.set("ctx", ctx.slice(0, 800));
   const requestHref = `/request${requestParams.size ? `?${requestParams}` : ""}`;
 
   const [first, ...rest] = experts;

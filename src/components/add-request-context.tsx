@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { addRequestContext } from "@/lib/actions/help-request";
 import { Button } from "@/components/ui/button";
 import { VoiceMeter } from "@/components/voice-meter";
+import { getMicStream, releaseMic } from "@/lib/mic";
 
 // Minimal Web Speech API typings (not in the standard DOM lib).
 interface ResultLike {
@@ -84,6 +85,7 @@ export function AddRequestContext({ requestId }: { requestId: string }) {
     };
     rec.onerror = () => {};
     rec.onend = () => {
+      releaseMic();
       setListening(false);
       setInterim("");
     };
@@ -91,6 +93,7 @@ export function AddRequestContext({ requestId }: { requestId: string }) {
     setSaved(false);
     setUsedVoice(true);
     setListening(true);
+    void getMicStream(); // shared with the meter: one permission prompt
     rec.start();
   }
 

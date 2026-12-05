@@ -10,9 +10,11 @@ export const metadata = { title: "Ask a pro | Rent a Pro" };
 export default async function RequestPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; error?: string }>;
+  searchParams: Promise<{ q?: string; ctx?: string; error?: string }>;
 }) {
-  const { q, error } = await searchParams;
+  const { q, ctx, error } = await searchParams;
+  // Prefill: their own words from the voice orb beat the bare search term.
+  const prefill = error ? q : ctx ? ctx.slice(0, 2000) : q ? `I need help with ${q}: ` : undefined;
 
   return (
     <div className="mx-auto max-w-xl px-4 py-10">
@@ -36,7 +38,7 @@ export default async function RequestPage({
             rows={6}
             required
             minLength={10}
-            defaultValue={q ? (error ? q : `I need help with ${q}: `) : undefined}
+            defaultValue={prefill}
             placeholder="e.g. My water heater pilot keeps going out after about an hour. It's a 2016 Rheem 40 gal gas unit."
             className="w-full rounded-lg border border-input bg-input/30 px-3 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
           />
