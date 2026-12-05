@@ -1,3 +1,4 @@
+import { FROM_EMAIL } from "@/lib/email-from";
 // Minimal transactional email via Resend's REST API (no SDK dependency).
 // No-ops gracefully when RESEND_API_KEY isn't set yet, mirroring the Stripe
 // pattern elsewhere in this app: the feature works end-to-end, the email
@@ -59,7 +60,7 @@ export async function sendDemandEmail({
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      from: "Rent a Pro <onboarding@resend.dev>",
+      from: FROM_EMAIL,
       to,
       subject,
       text,
@@ -110,7 +111,7 @@ export async function sendLeadEmail({
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      from: "Rent a Pro <onboarding@resend.dev>",
+      from: FROM_EMAIL,
       to,
       subject: `New booking lead: ${expertName}`,
       text,

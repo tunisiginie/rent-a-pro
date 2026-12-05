@@ -10,10 +10,20 @@ const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
 });
 
+const TAGLINE = "Expert advice in 5 minutes or less.";
+
 export const metadata: Metadata = {
-  title: "Rent a Pro — Get help from a verified expert",
-  description:
-    "Describe your problem, find a verified expert, and get a call, video chat, or quick answer — on demand.",
+  metadataBase: new URL("https://rentapro.dev"),
+  title: "Rent a Pro",
+  description: TAGLINE,
+  openGraph: {
+    title: "Rent a Pro",
+    description: TAGLINE,
+    url: "https://rentapro.dev",
+    siteName: "Rent a Pro",
+    type: "website",
+  },
+  twitter: { card: "summary_large_image", title: "Rent a Pro", description: TAGLINE },
 };
 
 export default function RootLayout({

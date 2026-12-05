@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { siteUrl } from "@/lib/url";
+import { FROM_EMAIL } from "@/lib/email-from";
 
 // Recruiter agent.
 // Fires when a client submits a help request (and again from the hourly cron).
@@ -82,7 +83,7 @@ const operatorEmail = () =>
 async function sendEmail(to: string, subject: string, text: string, replyTo?: string) {
   const key = process.env.RESEND_API_KEY;
   if (!key) return false;
-  const from = process.env.RECRUIT_FROM_EMAIL || "Rent a Pro <onboarding@resend.dev>";
+  const from = FROM_EMAIL;
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
@@ -92,8 +93,7 @@ async function sendEmail(to: string, subject: string, text: string, replyTo?: st
 }
 
 /** Outbound mail to people outside the account needs a verified sending domain. */
-const canEmailOutsiders = () =>
-  Boolean(process.env.RESEND_API_KEY && process.env.RECRUIT_FROM_EMAIL);
+const canEmailOutsiders = () => Boolean(process.env.RESEND_API_KEY);
 
 async function matchingApprovedPros(categorySlug: string | null) {
   const admin = createAdminClient();
@@ -341,7 +341,7 @@ export async function runRecruiter(requestId: string, reason: "new" | "cron" | "
         found.some((f) => !f.public_email && f.public_phone)
           ? `Call script for phone-only pros: ${callScript(need)}`
           : null,
-        canEmailOutsiders() ? null : "Note: invites are queued, not sent. Set RECRUIT_FROM_EMAIL (verified Resend domain) to auto-send.",
+        canEmailOutsiders() ? null : "Note: invites are queued, not sent. Set RESEND_API_KEY to auto-send.",
         `Admin: ${siteUrl()}/admin`,
       ]
         .filter(Boolean)

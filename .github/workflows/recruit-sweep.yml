@@ -16,7 +16,7 @@ jobs:
       - name: Run sweep
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
-          SITE_URL: ${{ vars.SITE_URL || 'https://rent-a-pro-zeta.vercel.app' }}
+          SITE_URL: ${{ vars.SITE_URL || 'https://rentapro.dev' }}
         run: |
           if [ -z "$CRON_SECRET" ]; then echo "CRON_SECRET repo secret is not set"; exit 1; fi
           curl -fsS --max-time 300 -H "Authorization: Bearer $CRON_SECRET" "$SITE_URL/api/cron/recruit"
