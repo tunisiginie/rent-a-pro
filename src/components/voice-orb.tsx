@@ -38,6 +38,8 @@ function RotatingPrompt() {
 
 // How long the user can pause mid-thought before the turn ends.
 const SILENCE_MS = 5000;
+// Hard cap on one turn: iPhone Safari can keep firing results forever in continuous mode.
+const MAX_TURN_MS = 25000;
 
 // Minimal Web Speech API typings (not in the standard DOM lib).
 interface SpeechRecognitionResultLike {
@@ -125,6 +127,8 @@ export function VoiceOrb({
   const resultsLenRef = useRef(0);
   const endTurnRef = useRef<() => void>(() => {});
   const silenceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const maxTurnRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const lastHeardRef = useRef("");
 
   useEffect(() => {
     return () => {
@@ -139,6 +143,7 @@ export function VoiceOrb({
     stoppedRef.current = true;
     listeningRef.current = false;
     clearTimeout(silenceRef.current);
+    clearTimeout(maxTurnRef.current);
     recognitionRef.current?.abort();
     recognitionRef.current = null;
     releaseMic();
@@ -225,13 +230,11 @@ export function VoiceOrb({
       }
       const heard = `${finals} ${interim}`.trim();
       if (!heard) return;
-      setCaption("");
-      setTranscript(heard);
-      // Wait SILENCE_MS of quiet before ending the turn, so pauses don't cut you off.
-      clearTimeout(silenceRef.current);
-      silenceRef.current = setTimeout(() => endTurnRef.current(), SILENCE_MS);
       endTurnRef.current = () => {
         clearTimeout(silenceRef.current);
+        clearTimeout(maxTurnRef.current);
+        lastHeardRef.current = "";
+
         if (!listeningRef.current) return;
         listeningRef.current = false;
         turnStartRef.current = resultsLenRef.current;
@@ -239,6 +242,18 @@ export function VoiceOrb({
         if (text) void handleUtterance(text);
         else setState("idle");
       };
+      // Only new words reset the pause timer: Safari repeats identical results while you're silent,
+      // which used to keep the turn open forever.
+      if (heard === lastHeardRef.current) return;
+      if (!lastHeardRef.current) {
+        clearTimeout(maxTurnRef.current);
+        maxTurnRef.current = setTimeout(() => endTurnRef.current(), MAX_TURN_MS);
+      }
+      lastHeardRef.current = heard;
+      setCaption("");
+      setTranscript(heard);
+      clearTimeout(silenceRef.current);
+      silenceRef.current = setTimeout(() => endTurnRef.current(), SILENCE_MS);
     };
     let restarts = 0;
     recognition.onerror = (e) => {
@@ -277,9 +292,22 @@ export function VoiceOrb({
       return;
     }
     turnStartRef.current = resultsLenRef.current;
+    lastHeardRef.current = "";
     listeningRef.current = true;
     setState("listening");
     setTranscript("");
+    // If the browser never hears anything (blocked mic, unsupported in-app browser),
+    // don't leave them staring at "Listening…": offer typing instead.
+    clearTimeout(maxTurnRef.current);
+    maxTurnRef.current = setTimeout(() => {
+      if (listeningRef.current && !lastHeardRef.current) {
+        setCaption("Didn't catch that. Type it instead?");
+        setVoiceMode(false);
+        voiceModeRef.current = false;
+        listeningRef.current = false;
+        setState("idle");
+      }
+    }, 12000);
   }
 
   /** "I'm done talking" — end the turn now instead of waiting out the silence window. */
