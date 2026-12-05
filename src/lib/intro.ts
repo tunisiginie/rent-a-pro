@@ -69,10 +69,11 @@ export async function sendIntroBatch(limit = INTRO_DAILY_CAP) {
 
   const { data: done } = await admin
     .from("recruit_outreach")
-    .select("directory_expert_id")
-    .in("kind", ["intro", "optout"])
-    .not("directory_expert_id", "is", null);
+    .select("directory_expert_id, contact")
+    .in("kind", ["intro", "optout"]);
   const skip = new Set((done ?? []).map((r) => r.directory_expert_id as string));
+  // One email per address, even if a business has several listings.
+  const usedEmails = new Set((done ?? []).map((r) => String(r.contact ?? "").toLowerCase()).filter(Boolean));
 
   const { data: pros } = await admin
     .from("directory_experts")
@@ -82,7 +83,13 @@ export async function sendIntroBatch(limit = INTRO_DAILY_CAP) {
     .not("public_email", "is", null)
     .neq("public_email", "")
     .limit(1000);
-  const queue = (pros ?? []).filter((p) => !skip.has(p.id)).slice(0, room);
+  const fresh = (pros ?? []).filter((p) => {
+    const e = String(p.public_email).toLowerCase();
+    if (skip.has(p.id) || usedEmails.has(e)) return false;
+    usedEmails.add(e);
+    return true;
+  });
+  const queue = fresh.slice(0, room);
 
   let sent = 0;
   for (const p of queue) {
@@ -110,7 +117,7 @@ export async function sendIntroBatch(limit = INTRO_DAILY_CAP) {
     if (ok) sent++;
     await new Promise((r) => setTimeout(r, 600)); // stay under Resend's rate limit
   }
-  const remaining = (pros ?? []).filter((p) => !skip.has(p.id)).length - queue.length;
+  const remaining = fresh.length - queue.length;
   return { sent, remaining };
 }
 
