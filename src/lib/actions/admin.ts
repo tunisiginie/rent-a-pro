@@ -37,3 +37,12 @@ export async function fetchProLogos() {
   await backfillLogos(40, 50_000);
   revalidatePath("/admin");
 }
+
+/** Admin: send the next batch of intro emails to listed pros (the sweep continues daily). */
+export async function sendProIntros() {
+  const profile = await getProfile();
+  if (!profile?.is_admin) throw new Error("Not authorized.");
+  const { sendIntroBatch } = await import("@/lib/intro");
+  await sendIntroBatch();
+  revalidatePath("/admin");
+}

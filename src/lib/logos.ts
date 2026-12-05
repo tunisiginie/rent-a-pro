@@ -1,6 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 
-// Finds a pro's logo on their own website and saves a copy to Supabase Storage,
+// Finds a pro's logo and published contact details on their own website and saves a copy to Supabase Storage,
 // so profiles keep their picture even if the site changes.
 //
 // photo_url on directory_experts: null = not tried yet, "" = tried, nothing usable.
@@ -70,6 +70,33 @@ export function logoCandidates(html: string, pageUrl: string): string[] {
     .filter((u) => (seen.has(u) ? false : (seen.add(u), true)));
 }
 
+const JUNK_EMAIL = /(\.(png|jpe?g|gif|webp|svg)$)|(@(sentry|wixpress|example|domain|email)\.)|^(no-?reply|donotreply)@/i;
+
+/** Emails and phone numbers a business publishes on its own page. */
+export function contactsFrom(html: string, siteHost: string) {
+  const emails = new Set<string>();
+  for (const m of html.matchAll(/mailto:([^"'?\s>]+)/gi)) emails.add(decodeURIComponent(m[1]).toLowerCase());
+  for (const m of html.matchAll(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)) emails.add(m[0].toLowerCase());
+  const host = siteHost.replace(/^www\./, "");
+  const goodEmails = [...emails]
+    .filter((e) => !JUNK_EMAIL.test(e) && e.length < 80)
+    // Prefer an address on their own domain, then named people over info@/support@.
+    .sort((a, b) => {
+      const own = (e: string) => (e.endsWith("@" + host) ? 0 : 1);
+      const generic = (e: string) => (/^(info|support|hello|contact|office|admin|sales)@/.test(e) ? 1 : 0);
+      return own(a) - own(b) || generic(a) - generic(b);
+    });
+
+  const phones = new Set<string>();
+  for (const m of html.matchAll(/tel:([+\d().\s-]{7,20})/gi)) phones.add(m[1].trim());
+  if (!phones.size) {
+    const text = html.replace(/<[^>]+>/g, " ");
+    for (const m of text.matchAll(/(?:\+1[\s.-]?)?\(?\b[2-9]\d{2}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b/g)) phones.add(m[0].trim());
+  }
+  const goodPhones = [...phones].map((p) => p.replace(/\s+/g, " ")).filter((p) => p.replace(/\D/g, "").length >= 10);
+  return { emails: goodEmails.slice(0, 3), phones: goodPhones.slice(0, 2) };
+}
+
 async function downloadImage(url: string) {
   const res = await fetchWithTimeout(url, 6000);
   if (!res.ok) return null;
@@ -104,16 +131,39 @@ function ensureBucket() {
   return bucketReady;
 }
 
-/** Find, store and save a logo for one listing. Returns the public URL, or null. */
+/**
+ * Enrich one listing from its own website: logo (stored in Supabase Storage) plus the
+ * business email and phone it publishes (home page, then /contact). Existing contact
+ * details are kept; only blanks are filled. Returns the logo URL, or null.
+ */
 export async function collectLogo(id: string, websiteUrl: string | null): Promise<string | null> {
   const admin = createAdminClient();
   let saved: string | null = null;
+  const contact: { public_email?: string; public_phone?: string } = {};
 
   if (websiteUrl && /^https?:\/\//i.test(websiteUrl)) {
     try {
       const page = await fetchWithTimeout(websiteUrl, 8000);
       const html = page.ok ? (await page.text()).slice(0, 400_000) : "";
       const base = page.url || websiteUrl;
+      const host = new URL(base).hostname;
+
+      let found = contactsFrom(html, host);
+      if (!found.emails.length || !found.phones.length) {
+        for (const path of ["/contact", "/contact-us", "/about"]) {
+          const extra = await fetchWithTimeout(new URL(path, base).href, 6000).catch(() => null);
+          if (!extra?.ok) continue;
+          const more = contactsFrom((await extra.text()).slice(0, 300_000), host);
+          found = {
+            emails: found.emails.length ? found.emails : more.emails,
+            phones: found.phones.length ? found.phones : more.phones,
+          };
+          if (found.emails.length && found.phones.length) break;
+        }
+      }
+      if (found.emails[0]) contact.public_email = found.emails[0];
+      if (found.phones[0]) contact.public_phone = found.phones[0];
+
       for (const candidate of logoCandidates(html, base).slice(0, 6)) {
         const img = await downloadImage(candidate).catch(() => null);
         if (!img) continue;
@@ -131,7 +181,16 @@ export async function collectLogo(id: string, websiteUrl: string | null): Promis
     }
   }
 
-  await admin.from("directory_experts").update({ photo_url: saved ?? "" }).eq("id", id);
+  // Only fill blanks: never overwrite contact details we already have.
+  const { data: cur } = await admin
+    .from("directory_experts")
+    .select("public_email, public_phone")
+    .eq("id", id)
+    .single();
+  const update: Record<string, string> = { photo_url: saved ?? "" };
+  if (!cur?.public_email && contact.public_email) update.public_email = contact.public_email;
+  if (!cur?.public_phone && contact.public_phone) update.public_phone = contact.public_phone;
+  await admin.from("directory_experts").update(update).eq("id", id);
   return saved;
 }
 

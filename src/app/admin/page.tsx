@@ -1,6 +1,6 @@
 import { requireAdmin } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { approveExpert, rejectExpert, fetchProLogos } from "@/lib/actions/admin";
+import { approveExpert, rejectExpert, fetchProLogos, sendProIntros } from "@/lib/actions/admin";
 import { answerHelpRequest, setHelpRequestStatus } from "@/lib/actions/help-request";
 import { MIN_PROS } from "@/lib/recruiter";
 import type { ExpertProfile } from "@/lib/types";
@@ -154,10 +154,19 @@ export default async function AdminPage() {
 
       <form action={fetchProLogos} className="mb-8 flex items-center justify-between gap-3 rounded-xl border border-border p-4">
         <p className="text-sm text-muted-foreground">
-          Pro logos are pulled from each pro&rsquo;s website automatically every sweep.
+          Logos, emails and phones are pulled from each pro&rsquo;s website automatically every sweep.
         </p>
         <Button type="submit" size="sm" variant="outline">
-          Fetch logos now
+          Fetch logos + contacts now
+        </Button>
+      </form>
+
+      <form action={sendProIntros} className="mb-8 flex items-center justify-between gap-3 rounded-xl border border-border p-4">
+        <p className="text-sm text-muted-foreground">
+          Intro email to listed pros: up to 90 a day, continues automatically once started.
+        </p>
+        <Button type="submit" size="sm" variant="outline">
+          Send intro emails
         </Button>
       </form>
 

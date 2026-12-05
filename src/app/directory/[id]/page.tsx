@@ -6,7 +6,6 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { RequestToBook } from "@/components/request-to-book";
-import { RemoveListingButton } from "@/components/remove-listing-button";
 
 export default async function DirectoryProfilePage({
   params,
@@ -84,7 +83,7 @@ export default async function DirectoryProfilePage({
         </Button>
       ) : null}
 
-      {/* Provenance + claim/opt-out */}
+      {/* Provenance + claim */}
       <div className="mt-8 space-y-2 rounded-xl border border-border/60 bg-card p-4 text-xs text-muted-foreground">
         <p className="flex items-center gap-1.5">
           <Briefcase className="size-3.5" />
@@ -104,7 +103,6 @@ export default async function DirectoryProfilePage({
           <Link href="/become-an-expert" className="text-primary underline-offset-2 hover:underline">
             Is this you? Claim this profile
           </Link>
-          <RemoveListingButton directoryExpertId={expert.id} />
         </div>
       </div>
     </div>

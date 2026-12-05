@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { siteUrl } from "@/lib/url";
 import { FROM_EMAIL } from "@/lib/email-from";
 import { backfillLogos, collectLogo } from "@/lib/logos";
+import { introCampaignStarted, sendIntroBatch } from "@/lib/intro";
 
 // Recruiter agent.
 // Fires when a client submits a help request (and again from the hourly cron).
@@ -131,7 +132,7 @@ ${exclude.length ? `Already contacted (do NOT return these again): ${exclude.sli
 Use web search to find ${howMany} real, currently active people or small businesses who could answer this, preferably ones who would do a short remote paid consultation.
 Rules:
 - Only real people/businesses with a working public website or profile page. Never invent anyone.
-- Only use contact details the professional publishes for business enquiries (a business email, contact page, or business phone). No personal emails scraped from elsewhere.
+- Collect the email and phone the professional publishes for enquiries: the business email and, if they list one, the owner's or practitioner's own email on their site or listing. Always include a phone if one is published. Only use contact details they publish themselves.
 - Write "blurb" yourself in one sentence; never copy text.
 - "source_url" is the page where you found them.
 
@@ -297,7 +298,14 @@ export async function runRecruiter(requestId: string, reason: "new" | "cron" | "
       if (dir?.id) await collectLogo(dir.id, f.website_url ?? null).catch(() => null);
 
       let status = "found";
-      if (f.public_email && canEmailOutsiders()) {
+      const { count: optedOut } = f.public_email
+        ? await admin
+            .from("recruit_outreach")
+            .select("id", { count: "exact", head: true })
+            .eq("kind", "optout")
+            .eq("contact", f.public_email)
+        : { count: 0 };
+      if (f.public_email && canEmailOutsiders() && !optedOut) {
         const ok = await sendEmail(
           f.public_email,
           `Paid consult request: your rate, answer within 12h`,
@@ -432,5 +440,10 @@ export async function sweepRequests() {
   // Keep pulling logos for listings that don't have one yet.
   const logos = await backfillLogos(25, 90_000).catch(() => null);
   if (logos) results.push({ id: "logos", action: `found ${logos.found}/${logos.tried}, ${logos.remaining} left` });
+  // Once the intro campaign has started, keep sending up to the daily cap.
+  if (await introCampaignStarted().catch(() => false)) {
+    const intro = await sendIntroBatch().catch(() => null);
+    if (intro) results.push({ id: "intro", action: JSON.stringify(intro) });
+  }
   return results;
 }
