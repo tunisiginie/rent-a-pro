@@ -1,5 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hasServiceRole } from "@/lib/supabase/env";
+import { FROM_EMAIL } from "@/lib/email-from";
 
 export type AskKind = "search" | "voice" | "request" | "note";
 
@@ -20,6 +21,43 @@ export async function logAsk(kind: AskKind, text: string, extra: { results?: num
   } catch {
     /* logging must never break the app */
   }
+  // While we're tracking traction: an email to the operator for every search and request.
+  if ((kind === "search" || kind === "request") && process.env.RESEND_API_KEY && process.env.ASK_EMAILS !== "off") {
+    const noMatch = kind === "search" && extra.results === 0;
+    const subject =
+      kind === "request"
+        ? `[Rent a Pro] 12h request: ${t.slice(0, 60)}`
+        : `[Rent a Pro] Search${noMatch ? " (no match)" : ` (${extra.results ?? "?"} pros)`}: ${t.slice(0, 60)}`;
+    await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        from: FROM_EMAIL,
+        to: process.env.DEMAND_NOTIFICATION_EMAIL || "mbyazidi@gmail.com",
+        subject,
+        text: [
+          kind === "request" ? `New 12h request:` : `Someone searched:`,
+          `"${t}"`,
+          extra.path ? `Context: ${extra.path}` : null,
+          kind === "search" ? `Pros shown: ${extra.results ?? "?"}` : null,
+          `Time: ${new Date().toLocaleString("en-US", { timeZone: "America/Los_Angeles" })} PT`,
+          "",
+          "All asks: https://rentapro.dev/admin",
+        ]
+          .filter(Boolean)
+          .join("\n"),
+      }),
+    }).catch(() => {});
+  }
+}
+
+/** True when this render is a background link prefetch, not a real visit. */
+export function isPrefetch(h: Headers) {
+  return (
+    h.get("next-router-prefetch") === "1" ||
+    h.get("purpose") === "prefetch" ||
+    (h.get("sec-purpose") ?? "").includes("prefetch")
+  );
 }
 
 /** Last 24h of asks as a plain-text digest (for the daily email). */

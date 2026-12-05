@@ -23,6 +23,7 @@ export function TopicsTile({ categories }: { categories: Category[] }) {
           {topics.map((c) => (
             <Link
               key={c.id}
+              prefetch={false}
               href={`/search?category=${c.slug}`}
               className="rounded-full bg-secondary px-3 py-1.5 text-sm transition-colors hover:bg-primary hover:text-primary-foreground"
             >

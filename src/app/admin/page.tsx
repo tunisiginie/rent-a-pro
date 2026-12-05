@@ -205,7 +205,7 @@ export default async function AdminPage() {
 
       <form action={sendProIntros} className="mb-8 flex items-center justify-between gap-3 rounded-xl border border-border p-4">
         <p className="text-sm text-muted-foreground">
-          Intro email to listed pros: up to 90 a day, continues automatically once started.
+          Intro email to listed pros: up to 60 a day, continues automatically once started.
         </p>
         <Button type="submit" size="sm" variant="outline">
           Send intro emails

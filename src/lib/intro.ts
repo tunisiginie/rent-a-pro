@@ -5,7 +5,7 @@ import { FROM_EMAIL } from "@/lib/email-from";
 // One-time intro email to every listed pro: what Rent a Pro is and why it's
 // extra revenue + leads for them. Tracked in recruit_outreach (kind 'intro'),
 // opt-outs as kind 'optout'. Capped per day to stay inside Resend's free tier.
-export const INTRO_DAILY_CAP = Number(process.env.INTRO_DAILY_CAP || 90);
+export const INTRO_DAILY_CAP = Number(process.env.INTRO_DAILY_CAP || 60);
 const SITE = "https://rentapro.dev";
 
 function sign(id: string) {

@@ -36,7 +36,7 @@ export default async function HomePage() {
       <section className="mt-14">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-semibold">Top-rated pros</h2>
-          <Link href="/search" className="text-sm text-primary hover:underline">
+          <Link prefetch={false} href="/search" className="text-sm text-primary hover:underline">
             See all
           </Link>
         </div>

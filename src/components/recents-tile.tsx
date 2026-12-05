@@ -17,6 +17,7 @@ export function RecentsTile() {
           {recents.map((q) => (
             <Link
               key={q}
+              prefetch={false}
               href={`/search?q=${encodeURIComponent(q)}`}
               className="flex items-center gap-1.5 rounded-full bg-secondary px-3 py-1.5 text-sm transition-colors hover:bg-primary hover:text-primary-foreground"
             >

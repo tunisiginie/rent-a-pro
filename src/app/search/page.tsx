@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { after } from "next/server";
-import { logAsk } from "@/lib/ask-log";
+import { isPrefetch, logAsk } from "@/lib/ask-log";
+import { headers } from "next/headers";
 import { Clock, SearchX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -50,7 +51,7 @@ export default async function SearchPage({
     : await Promise.all([getClosestExperts(category), getRandomDirectoryExperts(6)]);
 
   // Auto-alert the owner only when we truly have nothing (no-ops without RESEND_API_KEY).
-  if (!hasAny && (q || category)) {
+  if (!hasAny && (q || category) && !isPrefetch(await headers())) {
     after(() =>
       sendDemandEmail({
         query: q ?? null,
@@ -68,7 +69,7 @@ export default async function SearchPage({
 
   const [first, ...rest] = experts;
   const total = experts.length + directory.length;
-  if (q || category) {
+  if ((q || category) && !isPrefetch(await headers())) {
     after(() =>
       logAsk("search", [q, category ? `(category: ${category})` : ""].filter(Boolean).join(" "), {
         results: total,
