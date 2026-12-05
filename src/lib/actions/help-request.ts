@@ -7,6 +7,7 @@ import { getProfile } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { hasServiceRole } from "@/lib/supabase/env";
+import { logAsk } from "@/lib/ask-log";
 import { runRecruiter } from "@/lib/recruiter";
 
 /** Client submits a question. The recruiter agent fires right after the response. */
@@ -33,6 +34,7 @@ export async function submitHelpRequest(formData: FormData) {
     back("We couldn't save your request just now. Please try again in a minute.");
   }
 
+  after(() => logAsk("request", need, { path: `/request/${id}` }));
   if (hasServiceRole()) after(() => runRecruiter(id as string, "new"));
   else console.warn("SUPABASE_SERVICE_ROLE_KEY missing: recruiter agent skipped");
   redirect(`/request/${id}`);
@@ -71,6 +73,7 @@ export async function addRequestContext(formData: FormData) {
   });
   if (error) throw new Error(error.message || "Couldn't add that. Try again.");
 
+  after(() => logAsk("note", body, { path: `/request/${id}` }));
   if (hasServiceRole()) after(() => runRecruiter(id, "context"));
   revalidatePath(`/request/${id}`);
 }

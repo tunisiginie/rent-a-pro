@@ -588,3 +588,21 @@ revoke all on function public.add_help_request_note(uuid, text, text) from publi
 grant execute on function public.submit_help_request(text, text, text, text) to anon, authenticated;
 grant execute on function public.get_help_request(uuid) to anon, authenticated;
 grant execute on function public.add_help_request_note(uuid, text, text) to anon, authenticated;
+
+-- =========================================================================
+-- ASK LOG  (every search, voice question and request, for the operator)
+-- =========================================================================
+create table if not exists public.ask_log (
+  id          uuid primary key default gen_random_uuid(),
+  kind        text not null,            -- search | voice | request | note
+  text        text not null,
+  results     int,
+  path        text,
+  user_id     uuid references auth.users (id) on delete set null,
+  created_at  timestamptz not null default now()
+);
+create index if not exists ask_log_created_idx on public.ask_log (created_at desc);
+alter table public.ask_log enable row level security;
+drop policy if exists "Ask log readable by admin" on public.ask_log;
+create policy "Ask log readable by admin" on public.ask_log
+  for select using (exists (select 1 from public.profiles p where p.id = auth.uid() and p.is_admin));

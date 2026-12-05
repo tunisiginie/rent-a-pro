@@ -1,3 +1,5 @@
+import { after } from "next/server";
+import { logAsk } from "@/lib/ask-log";
 import { NextResponse, type NextRequest } from "next/server";
 import Anthropic from "@anthropic-ai/sdk";
 import { getCategories } from "@/lib/queries";
@@ -46,6 +48,8 @@ export async function POST(request: NextRequest) {
   } catch {
     return NextResponse.json({ type: "say", text: "Sorry, I didn't catch that." });
   }
+  const lastUser = [...messages].reverse().find((m) => m.role === "user");
+  if (lastUser?.content) after(() => logAsk("voice", String(lastUser.content), { path: currentPath }));
   if (messages.length === 0) {
     return NextResponse.json({ type: "say", text: "How can I help you?" });
   }

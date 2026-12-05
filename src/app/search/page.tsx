@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { after } from "next/server";
+import { logAsk } from "@/lib/ask-log";
 import { Clock, SearchX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -67,6 +68,14 @@ export default async function SearchPage({
 
   const [first, ...rest] = experts;
   const total = experts.length + directory.length;
+  if (q || category) {
+    after(() =>
+      logAsk("search", [q, category ? `(category: ${category})` : ""].filter(Boolean).join(" "), {
+        results: total,
+        path: ctx ? `voice: ${ctx}` : undefined,
+      }),
+    );
+  }
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-8">

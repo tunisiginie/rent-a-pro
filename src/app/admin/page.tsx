@@ -17,6 +17,7 @@ export default async function AdminPage() {
   let requests: HelpRow[] = [];
   let outreach: OutreachRow[] = [];
   let notes: NoteRow[] = [];
+  let asks: AskRow[] = [];
   let approvedCount = 0;
   if (hasServiceRole) {
     const admin = createAdminClient();
@@ -27,7 +28,7 @@ export default async function AdminPage() {
       .order("created_at");
     pending = (data as ExpertProfile[]) ?? [];
 
-    const [{ data: reqs }, { data: out }, { count }, { data: nts }] = await Promise.all([
+    const [{ data: reqs }, { data: out }, { count }, { data: nts }, { data: ak }] = await Promise.all([
       admin
         .from("help_requests")
         .select("*")
@@ -48,8 +49,14 @@ export default async function AdminPage() {
         .select("id, request_id, body, source, created_at")
         .order("created_at")
         .limit(500),
+      admin
+        .from("ask_log")
+        .select("id, kind, text, results, path, created_at")
+        .order("created_at", { ascending: false })
+        .limit(150),
     ]);
     notes = (nts as NoteRow[]) ?? [];
+    asks = (ak as AskRow[]) ?? [];
     requests = (reqs as HelpRow[]) ?? [];
     outreach = (out as OutreachRow[]) ?? [];
     approvedCount = count ?? 0;
@@ -152,6 +159,41 @@ export default async function AdminPage() {
         </section>
       ) : null}
 
+      <section className="mb-10">
+        <h1 className="text-2xl font-semibold">What people asked</h1>
+        <p className="mb-3 text-sm text-muted-foreground">
+          Every search, voice question and request, newest first. A daily digest goes to your email at 7am.
+        </p>
+        {asks.length ? (
+          <ul className="max-h-[28rem] divide-y divide-border overflow-y-auto rounded-xl border border-border">
+            {asks.map((a) => (
+              <li key={a.id} className="flex items-start gap-3 px-3 py-2 text-sm">
+                <span className="w-16 shrink-0 text-xs text-muted-foreground">
+                  {new Date(a.created_at).toLocaleString("en-US", {
+                    timeZone: "America/Los_Angeles",
+                    month: "short",
+                    day: "numeric",
+                    hour: "numeric",
+                    minute: "2-digit",
+                  })}
+                </span>
+                <Badge variant={a.kind === "request" ? "default" : "secondary"} className="shrink-0 text-xs">
+                  {a.kind}
+                </Badge>
+                <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">{a.text}</span>
+                {a.results === 0 ? (
+                  <span className="shrink-0 text-xs text-destructive">no match</span>
+                ) : a.results != null ? (
+                  <span className="shrink-0 text-xs text-muted-foreground">{a.results}</span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">Nothing yet.</p>
+        )}
+      </section>
+
       <form action={fetchProLogos} className="mb-8 flex items-center justify-between gap-3 rounded-xl border border-border p-4">
         <p className="text-sm text-muted-foreground">
           Logos, emails and phones are pulled from each pro&rsquo;s website automatically every sweep.
@@ -238,6 +280,15 @@ type HelpRow = {
   status: string;
   due_at: string;
   recruit_runs: number;
+};
+
+type AskRow = {
+  id: string;
+  kind: string;
+  text: string;
+  results: number | null;
+  path: string | null;
+  created_at: string;
 };
 
 type NoteRow = {

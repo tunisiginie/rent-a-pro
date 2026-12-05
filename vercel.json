@@ -2,7 +2,7 @@
   "crons": [
     {
       "path": "/api/cron/recruit",
-      "schedule": "0 14 * * *"
+      "schedule": "0 15 * * *"
     }
   ],
   "regions": [

@@ -4,6 +4,7 @@ import { siteUrl } from "@/lib/url";
 import { FROM_EMAIL } from "@/lib/email-from";
 import { backfillLogos, collectLogo } from "@/lib/logos";
 import { introCampaignStarted, sendIntroBatch } from "@/lib/intro";
+import { askDigest } from "@/lib/ask-log";
 
 // Recruiter agent.
 // Fires when a client submits a help request (and again from the hourly cron).
@@ -440,6 +441,15 @@ export async function sweepRequests() {
   // Keep pulling logos for listings that don't have one yet.
   const logos = await backfillLogos(25, 90_000).catch(() => null);
   if (logos) results.push({ id: "logos", action: `found ${logos.found}/${logos.tried}, ${logos.remaining} left` });
+  // Daily digest of everything people asked: the 7:00am PT Vercel cron sends it.
+  const pt = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Los_Angeles" }));
+  if (pt.getHours() === 7 && pt.getMinutes() < 15) {
+    const digest = await askDigest().catch(() => null);
+    if (digest) {
+      await sendEmail(operatorEmail(), `[Rent a Pro] ${digest.count} asks in the last 24h`, digest.text);
+      results.push({ id: "digest", action: `sent ${digest.count}` });
+    }
+  }
   // Once the intro campaign has started, keep sending up to the daily cap.
   if (await introCampaignStarted().catch(() => false)) {
     const intro = await sendIntroBatch().catch(() => null);
