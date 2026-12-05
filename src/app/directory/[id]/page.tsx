@@ -5,14 +5,17 @@ import { getDirectoryExpert } from "@/lib/queries";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { RequestToBook } from "@/components/request-to-book";
+import { ContactPro } from "@/components/contact-pro";
 
 export default async function DirectoryProfilePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ contactError?: string }>;
 }) {
   const { id } = await params;
+  const { contactError } = await searchParams;
   const expert = await getDirectoryExpert(id);
   if (!expert || expert.status !== "listed") notFound();
 
@@ -65,9 +68,14 @@ export default async function DirectoryProfilePage({
         </div>
       ) : null}
 
-      {/* Broker CTA */}
+      {/* Contact: reaches the pro instantly, escalates to others after 1:15 */}
       <div className="mt-8">
-        <RequestToBook directoryExpertId={expert.id} expertName={expert.display_name} />
+        <ContactPro
+          proName={expert.display_name}
+          directoryExpertId={expert.id}
+          back={`/directory/${expert.id}`}
+          error={contactError}
+        />
       </div>
 
       {/* Their public link, if any */}

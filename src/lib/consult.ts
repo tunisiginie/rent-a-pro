@@ -1,0 +1,435 @@
+import { randomBytes } from "node:crypto";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { FROM_EMAIL } from "@/lib/email-from";
+import { sendSms } from "@/lib/sms";
+
+// "Contact a pro" flow:
+//   client asks -> the chosen pro is offered the job instantly (email + text)
+//   -> first pro to Accept gets the client's contact details
+//   -> nobody accepts within ESCALATE_AFTER_MS -> offer goes out to more pros.
+
+export const ESCALATE_AFTER_MS = Number(process.env.CONSULT_ESCALATE_MS || 75_000); // 1:15
+const WAVE_SIZE = 8;
+const SITE = "https://rentapro.dev";
+const OPERATOR = () => process.env.DEMAND_NOTIFICATION_EMAIL || "mbyazidi@gmail.com";
+
+export const CONTACT_METHODS = {
+  call: "Phone call",
+  text: "Text message",
+  facetime: "FaceTime",
+  email: "Email",
+  video: "Video chat",
+} as const;
+export type ContactMethod = keyof typeof CONTACT_METHODS;
+
+export type Consult = {
+  id: string;
+  need_text: string;
+  client_name: string | null;
+  client_contact: string;
+  preferred: ContactMethod;
+  category_slug: string | null;
+  status: "reaching" | "accepted" | "cancelled" | "done";
+  accepted_offer_id: string | null;
+  accepted_at: string | null;
+  escalated_at: string | null;
+  help_request_id: string | null;
+  created_at: string;
+};
+
+export type Offer = {
+  id: string;
+  consult_id: string;
+  directory_expert_id: string | null;
+  expert_id: string | null;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  token: string;
+  wave: number;
+  status: "sent" | "accepted" | "later" | "passed" | "taken" | "failed";
+  message: string | null;
+  sent_at: string;
+  responded_at: string | null;
+};
+
+type Target = {
+  directory_expert_id?: string | null;
+  expert_id?: string | null;
+  name: string;
+  email: string | null;
+  phone: string | null;
+};
+
+async function sendEmail(to: string, subject: string, text: string) {
+  const key = process.env.RESEND_API_KEY;
+  if (!key || !to.includes("@")) return false;
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ from: FROM_EMAIL, to, subject, text, reply_to: OPERATOR() }),
+  }).catch(() => null);
+  return Boolean(res?.ok);
+}
+
+export const respondUrl = (o: Pick<Offer, "id" | "token">) => `${SITE}/respond/${o.id}?t=${o.token}`;
+export const statusUrl = (consultId: string) => `${SITE}/consult/${consultId}`;
+const isEmail = (s: string) => s.includes("@");
+
+/** Offer the job to a set of pros and notify each one (email + text). */
+async function offerTo(consult: Consult, targets: Target[], wave: number) {
+  const admin = createAdminClient();
+  let reached = 0;
+  for (const t of targets) {
+    if (!t.email && !t.phone) continue;
+    const token = randomBytes(16).toString("hex");
+    const { data: offer } = await admin
+      .from("consult_offers")
+      .insert({
+        consult_id: consult.id,
+        directory_expert_id: t.directory_expert_id ?? null,
+        expert_id: t.expert_id ?? null,
+        name: t.name,
+        email: t.email,
+        phone: t.phone,
+        token,
+        wave,
+      })
+      .select("*")
+      .single<Offer>();
+    if (!offer) continue;
+
+    const link = respondUrl(offer);
+    const brief = consult.need_text.slice(0, 600);
+    const emailed = t.email
+      ? await sendEmail(
+          t.email,
+          `New client needs help now: ${consult.need_text.slice(0, 60)}`,
+          [
+            `Hi ${t.name.split(/\s+/)[0]},`,
+            "",
+            "Someone near you needs help right now:",
+            `"${brief}"`,
+            "",
+            `They'd like a ${CONTACT_METHODS[consult.preferred].toLowerCase()}. You set your own rate.`,
+            "",
+            `Accept, reply later, or pass: ${link}`,
+            "",
+            "First pro to accept gets the client. Accept and we'll show you their contact info right away.",
+            "",
+            "Manet | Rent a Pro",
+            "rentapro.dev",
+          ].join("\n"),
+        )
+      : false;
+    const texted = await sendSms(
+      t.phone,
+      `Rent a Pro: a client needs help now: "${consult.need_text.slice(0, 140)}". First to accept gets it: ${link}`,
+    );
+    if (!emailed && !texted) {
+      await admin.from("consult_offers").update({ status: "failed" }).eq("id", offer.id);
+    } else reached++;
+  }
+  return reached;
+}
+
+/** Client asked a specific pro. Creates the consult and offers it to that pro instantly. */
+export async function startConsult(input: {
+  need: string;
+  name: string | null;
+  contact: string;
+  preferred: ContactMethod;
+  directoryExpertId?: string | null;
+  expertId?: string | null;
+}) {
+  const admin = createAdminClient();
+
+  // Who was asked first.
+  let target: Target | null = null;
+  let category: string | null = null;
+  if (input.directoryExpertId) {
+    const { data: d } = await admin
+      .from("directory_experts")
+      .select("id, display_name, public_email, public_phone, category_slugs")
+      .eq("id", input.directoryExpertId)
+      .single();
+    if (d) {
+      target = { directory_expert_id: d.id, name: d.display_name, email: d.public_email, phone: d.public_phone };
+      category = d.category_slugs?.[0] ?? null;
+    }
+  } else if (input.expertId) {
+    const { data: e } = await admin
+      .from("expert_profiles")
+      .select("id, user_id, display_name, category_slugs")
+      .eq("id", input.expertId)
+      .single();
+    if (e) {
+      const { data: p } = await admin.from("profiles").select("email").eq("id", e.user_id).single();
+      target = { expert_id: e.id, name: e.display_name, email: p?.email ?? null, phone: null };
+      category = e.category_slugs?.[0] ?? null;
+    }
+  }
+
+  const { data: consult, error } = await admin
+    .from("consults")
+    .insert({
+      need_text: input.need.slice(0, 4000),
+      client_name: input.name?.slice(0, 120) || null,
+      client_contact: input.contact.slice(0, 200),
+      preferred: input.preferred,
+      category_slug: category,
+      first_directory_expert_id: input.directoryExpertId ?? null,
+      first_expert_id: input.expertId ?? null,
+    })
+    .select("*")
+    .single<Consult>();
+  if (error || !consult) throw new Error(error?.message || "Couldn't start the request.");
+
+  const reached = target ? await offerTo(consult, [target], 0) : 0;
+  // Their pro can't be reached at all: go wide right away instead of waiting.
+  if (!reached) await escalate(consult.id, "pro unreachable");
+
+  await sendEmail(
+    OPERATOR(),
+    `[Rent a Pro] Contact request${target ? ` for ${target.name}` : ""}: ${consult.need_text.slice(0, 50)}`,
+    [
+      `"${consult.need_text}"`,
+      `Client: ${consult.client_name ?? "-"} / ${consult.client_contact} (wants ${CONTACT_METHODS[consult.preferred]})`,
+      target ? `Asked: ${target.name} (${target.email ?? "no email"}${target.phone ? `, ${target.phone}` : ""})` : null,
+      reached ? "Offer sent." : "Couldn't reach that pro, offered to others.",
+      `Live status: ${statusUrl(consult.id)}`,
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  );
+  return consult;
+}
+
+/** Fan the job out to more pros in the same field. Safe to call repeatedly. */
+export async function escalate(consultId: string, _reason = "no answer in 1:15") { // eslint-disable-line @typescript-eslint/no-unused-vars
+  const admin = createAdminClient();
+  // Claim the escalation atomically so concurrent pollers don't double-send.
+  const { data: claimed } = await admin
+    .from("consults")
+    .update({ escalated_at: new Date().toISOString() })
+    .eq("id", consultId)
+    .eq("status", "reaching")
+    .is("escalated_at", null)
+    .select("*")
+    .single<Consult>();
+  if (!claimed) return 0;
+
+  const { data: prior } = await admin
+    .from("consult_offers")
+    .select("directory_expert_id, expert_id, email")
+    .eq("consult_id", consultId);
+  const seenDir = new Set((prior ?? []).map((p) => p.directory_expert_id).filter(Boolean));
+  const seenExp = new Set((prior ?? []).map((p) => p.expert_id).filter(Boolean));
+  const seenEmail = new Set((prior ?? []).map((p) => (p.email ?? "").toLowerCase()).filter(Boolean));
+
+  const targets: Target[] = [];
+  // Approved pros on the platform first.
+  let expQ = admin.from("expert_profiles").select("id, user_id, display_name").eq("status", "approved");
+  if (claimed.category_slug) expQ = expQ.contains("category_slugs", [claimed.category_slug]);
+  const { data: exps } = await expQ.limit(20);
+  if (exps?.length) {
+    const { data: profs } = await admin.from("profiles").select("id, email").in("id", exps.map((e) => e.user_id));
+    const emailOf = new Map((profs ?? []).map((p) => [p.id, p.email as string | null]));
+    for (const e of exps) {
+      if (seenExp.has(e.id)) continue;
+      targets.push({ expert_id: e.id, name: e.display_name, email: emailOf.get(e.user_id) ?? null, phone: null });
+    }
+  }
+  // Then listed pros with a way to reach them.
+  let dirQ = admin
+    .from("directory_experts")
+    .select("id, display_name, public_email, public_phone")
+    .eq("status", "listed");
+  if (claimed.category_slug) dirQ = dirQ.contains("category_slugs", [claimed.category_slug]);
+  const { data: dirs } = await dirQ.limit(60);
+  for (const d of dirs ?? []) {
+    if (seenDir.has(d.id)) continue;
+    if (d.public_email && seenEmail.has(d.public_email.toLowerCase())) continue;
+    if (!d.public_email && !d.public_phone) continue;
+    targets.push({ directory_expert_id: d.id, name: d.display_name, email: d.public_email, phone: d.public_phone });
+  }
+  // Optouts never get offers.
+  const { data: optouts } = await admin.from("recruit_outreach").select("contact").eq("kind", "optout");
+  const blocked = new Set((optouts ?? []).map((o) => String(o.contact ?? "").toLowerCase()));
+  const pick = targets
+    .filter((t) => !t.email || !blocked.has(t.email.toLowerCase()))
+    .sort(() => Math.random() - 0.5)
+    .slice(0, WAVE_SIZE);
+
+  const reached = await offerTo(claimed, pick, 1);
+
+  // Also hand it to the 12h agent so it searches the web for more pros.
+  if (!claimed.help_request_id) {
+    const { data: hr } = await admin
+      .from("help_requests")
+      .insert({
+        need_text: claimed.need_text,
+        requester_name: claimed.client_name,
+        requester_contact: claimed.client_contact,
+        category_slug: claimed.category_slug,
+      })
+      .select("id")
+      .single();
+    if (hr) {
+      await admin.from("consults").update({ help_request_id: hr.id }).eq("id", consultId);
+      const { runRecruiter } = await import("@/lib/recruiter");
+      await runRecruiter(hr.id, "new").catch(() => null);
+    }
+  }
+  return reached;
+}
+
+/** Called by the client's status page while it polls: escalates when the clock runs out. */
+export async function tick(consultId: string) {
+  const admin = createAdminClient();
+  const { data: c } = await admin.from("consults").select("*").eq("id", consultId).single<Consult>();
+  if (!c) return null;
+  if (c.status === "reaching" && !c.escalated_at && Date.now() - Date.parse(c.created_at) > ESCALATE_AFTER_MS) {
+    await escalate(c.id);
+  }
+  return c;
+}
+
+/** Public view of a consult for the client's status page. */
+export async function consultStatus(consultId: string) {
+  const admin = createAdminClient();
+  const c = await tick(consultId);
+  if (!c) return null;
+  const { data: offers } = await admin
+    .from("consult_offers")
+    .select("id, name, status, message, responded_at, wave")
+    .eq("consult_id", consultId)
+    .order("sent_at");
+  const accepted = (offers ?? []).find((o) => o.id === c.accepted_offer_id) ?? null;
+  return {
+    id: c.id,
+    need: c.need_text,
+    preferred: c.preferred,
+    status: c.status,
+    created_at: c.created_at,
+    accepted_at: c.accepted_at,
+    escalated: Boolean(c.escalated_at),
+    reachedCount: (offers ?? []).filter((o) => o.status !== "failed").length,
+    acceptedBy: accepted?.name ?? null,
+    messages: (offers ?? [])
+      .filter((o) => o.message)
+      .map((o) => ({ from: o.name, text: o.message as string, at: o.responded_at })),
+  };
+}
+
+/** Load an offer for the pro, verifying the secret link. */
+export async function loadOffer(offerId: string, token: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(offerId) || !token) return null;
+  const admin = createAdminClient();
+  const { data: offer } = await admin.from("consult_offers").select("*").eq("id", offerId).single<Offer>();
+  if (!offer || offer.token !== token) return null;
+  const { data: consult } = await admin.from("consults").select("*").eq("id", offer.consult_id).single<Consult>();
+  if (!consult) return null;
+  return { offer, consult };
+}
+
+/** Pro taps Accept. First one wins. */
+export async function acceptOffer(offerId: string, token: string) {
+  const loaded = await loadOffer(offerId, token);
+  if (!loaded) return { ok: false as const, reason: "bad-link" };
+  const { offer, consult } = loaded;
+  const admin = createAdminClient();
+  if (consult.accepted_offer_id === offer.id) return { ok: true as const };
+
+  const { data: won } = await admin
+    .from("consults")
+    .update({ status: "accepted", accepted_offer_id: offer.id, accepted_at: new Date().toISOString() })
+    .eq("id", consult.id)
+    .eq("status", "reaching")
+    .select("id")
+    .single();
+  if (!won) {
+    await admin.from("consult_offers").update({ status: "taken" }).eq("id", offer.id);
+    return { ok: false as const, reason: "taken" };
+  }
+  const now = new Date().toISOString();
+  await admin.from("consult_offers").update({ status: "accepted", responded_at: now }).eq("id", offer.id);
+  await admin
+    .from("consult_offers")
+    .update({ status: "taken" })
+    .eq("consult_id", consult.id)
+    .in("status", ["sent", "later"])
+    .neq("id", offer.id);
+  if (consult.help_request_id) {
+    await admin.from("help_requests").update({ status: "matched" }).eq("id", consult.help_request_id);
+  }
+
+  // Tell the client.
+  const msg = `${offer.name} accepted your request and will reach you ASAP by ${CONTACT_METHODS[consult.preferred].toLowerCase()}.`;
+  if (isEmail(consult.client_contact)) {
+    await sendEmail(
+      consult.client_contact,
+      `${offer.name} accepted your request`,
+      [msg, "", `Your request: "${consult.need_text.slice(0, 400)}"`, "", `Status: ${statusUrl(consult.id)}`].join("\n"),
+    );
+  } else {
+    await sendSms(consult.client_contact, `Rent a Pro: ${msg} Status: ${statusUrl(consult.id)}`);
+  }
+  await sendEmail(OPERATOR(), `[Rent a Pro] ${offer.name} accepted: ${consult.need_text.slice(0, 50)}`, [
+    `"${consult.need_text}"`,
+    `Client: ${consult.client_name ?? "-"} / ${consult.client_contact} (${CONTACT_METHODS[consult.preferred]})`,
+    `Pro: ${offer.name} (${offer.email ?? ""} ${offer.phone ?? ""})`,
+    `Accepted after ${Math.round((Date.now() - Date.parse(consult.created_at)) / 1000)}s`,
+  ].join("\n"));
+  return { ok: true as const };
+}
+
+/** Pro can't take it now but sends the client a message. The clock keeps running. */
+export async function replyLater(offerId: string, token: string, message: string) {
+  const loaded = await loadOffer(offerId, token);
+  if (!loaded) return false;
+  const { offer, consult } = loaded;
+  const admin = createAdminClient();
+  const text = message.trim().slice(0, 1500);
+  await admin
+    .from("consult_offers")
+    .update({ status: "later", message: text || null, responded_at: new Date().toISOString() })
+    .eq("id", offer.id);
+  if (text) {
+    const body = `${offer.name} replied: "${text}"`;
+    if (isEmail(consult.client_contact)) {
+      await sendEmail(consult.client_contact, `Message from ${offer.name}`, `${body}\n\nStatus: ${statusUrl(consult.id)}`);
+    } else {
+      await sendSms(consult.client_contact, `Rent a Pro: ${body}`);
+    }
+  }
+  return true;
+}
+
+/** Pro passes. Go wide immediately rather than waiting out the clock. */
+export async function passOffer(offerId: string, token: string) {
+  const loaded = await loadOffer(offerId, token);
+  if (!loaded) return false;
+  const admin = createAdminClient();
+  await admin
+    .from("consult_offers")
+    .update({ status: "passed", responded_at: new Date().toISOString() })
+    .eq("id", loaded.offer.id);
+  if (loaded.consult.status === "reaching") await escalate(loaded.consult.id, "pro passed");
+  return true;
+}
+
+/** Sweep: escalate stale consults whose client closed the page before 1:15. */
+export async function sweepConsults() {
+  const admin = createAdminClient();
+  const cutoff = new Date(Date.now() - ESCALATE_AFTER_MS).toISOString();
+  const { data } = await admin
+    .from("consults")
+    .select("id")
+    .eq("status", "reaching")
+    .is("escalated_at", null)
+    .lt("created_at", cutoff)
+    .limit(20);
+  for (const c of data ?? []) await escalate(c.id);
+  return (data ?? []).length;
+}

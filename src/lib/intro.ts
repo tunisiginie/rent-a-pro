@@ -25,29 +25,28 @@ const BUSINESS_PHONE = process.env.INTRO_PHONE || "(707) 494-9005";
 export function introEmail(name: string, id: string) {
   const first = name.split(/\s+/)[0];
   return {
-    subject: `New clients for ${name}, on your terms`,
+    subject: `Paid requests from local clients for ${name}`,
     text: [
       `Hi ${first},`,
       "",
-      "I run Rent a Pro (rentapro.dev). People come to us with a problem, and we connect them with a pro who can help, usually in minutes.",
+      `Quick intro: I'm Manet, founder of Rent a Pro (rentapro.dev). ${name} is listed on our site, and people near you are asking for help in your field.`,
       "",
-      `${name} is already listed with us, so clients in your area can find you. Here's what that means for you:`,
-      "• Extra revenue: clients pay for quick paid consults (calls, video, or written answers). You set your own rate.",
-      "• Free leads: when someone needs hands-on work, we send them your way.",
-      "• No cost to you, and no commitment. Take the jobs you want.",
+      "How it works:",
+      '• Someone has a problem, like "my water heater keeps shutting off".',
+      "• We email or text you the details right away.",
+      "• Tap Accept and you get their phone or email. You reach out, quote your own rate, and the job is yours.",
+      "• Busy? Tap Reply later or Pass. Free to join, no contracts.",
       "",
-      `Own your profile in 5 clicks. Sign up quick here: ${SITE}/become-an-expert?listing=${id}`,
+      `Own your profile in 5 clicks so requests come straight to you: ${SITE}/become-an-expert?listing=${id}`,
       "",
-      "Happy to chat and show you how it works. Just reply to this email.",
+      `Questions? Call or text me at ${BUSINESS_PHONE || "the number below"}, or just reply.`,
       "",
       BUSINESS_PHONE ? `Manet | ${BUSINESS_PHONE}` : "Manet",
       `Rent a Pro | ${SITE.replace("https://", "")}`,
       BUSINESS_ADDRESS,
       "",
       `Don't want emails from us? Unsubscribe: ${unsubscribeUrl(id)}`,
-    ]
-      .filter((l) => l !== null)
-      .join("\n"),
+    ].join("\n"),
   };
 }
 

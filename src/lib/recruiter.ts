@@ -438,6 +438,10 @@ export async function sweepRequests() {
     const fu = await followUps(req);
     results.push({ id: req.id, action: `wave-check${fu ? `, ${fu} follow-ups` : ""}` });
   }
+  // Contact requests whose client left before the 1:15 escalation fired.
+  const { sweepConsults } = await import("@/lib/consult");
+  const stale = await sweepConsults().catch(() => 0);
+  if (stale) results.push({ id: "consults", action: `escalated ${stale}` });
   // Keep pulling logos for listings that don't have one yet.
   const logos = await backfillLogos(25, 90_000).catch(() => null);
   if (logos) results.push({ id: "logos", action: `found ${logos.found}/${logos.tried}, ${logos.remaining} left` });

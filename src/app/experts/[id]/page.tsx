@@ -8,13 +8,17 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { RatingStars } from "@/components/rating-stars";
 import { ServiceCard } from "@/components/service-card";
 import { IntroVideo } from "@/components/intro-video";
+import { ContactPro } from "@/components/contact-pro";
 
 export default async function ExpertProfilePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ contactError?: string }>;
 }) {
   const { id } = await params;
+  const { contactError } = await searchParams;
   const detail = await getExpertDetail(id);
   if (!detail) notFound();
   const { expert, services, availability, reviews } = detail;
@@ -47,6 +51,11 @@ export default async function ExpertProfilePage({
             ) : null}
           </div>
         </div>
+      </div>
+
+      {/* Contact: reaches them instantly, escalates after 1:15 */}
+      <div className="mt-6">
+        <ContactPro proName={expert.display_name} expertId={expert.id} back={`/experts/${expert.id}`} error={contactError} />
       </div>
 
       {/* Intro video */}

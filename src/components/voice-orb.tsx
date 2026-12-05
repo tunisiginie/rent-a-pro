@@ -168,6 +168,11 @@ export function VoiceOrb({
       .join(" ")
       .trim();
     if (said && said.toLowerCase() !== q.toLowerCase()) params.set("ctx", said.slice(0, 800));
+    try {
+      if (said) sessionStorage.setItem("rap_ctx", said.slice(0, 1500));
+    } catch {
+      /* storage blocked */
+    }
     router.push(`/search?${params.toString()}`);
     onClose?.();
   }
