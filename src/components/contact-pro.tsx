@@ -6,9 +6,9 @@ import { contactPro } from "@/lib/actions/consult";
 import { Button } from "@/components/ui/button";
 import { getMicStream, releaseMic } from "@/lib/mic";
 
-// Video chat is built in the backend but not offered yet.
-const METHODS = [
-  { id: "call", label: "Call", icon: Phone },
+// Call is the default. Text / FaceTime / email are tucked under "other ways".
+// (Video chat is built in the backend but not offered yet.)
+const OTHER_METHODS = [
   { id: "text", label: "Text", icon: MessageSquare },
   { id: "facetime", label: "FaceTime", icon: Video },
   { id: "email", label: "Email", icon: Mail },
@@ -47,6 +47,7 @@ export function ContactPro({
     }
   });
   const [method, setMethod] = useState<string>("call");
+  const [showOther, setShowOther] = useState(false);
   const [listening, setListening] = useState(false);
   const [pending, setPending] = useState(false);
   const recRef = useRef<Rec | null>(null);
@@ -123,24 +124,39 @@ export function ContactPro({
         </button>
       </div>
 
-      <div>
-        <p className="mb-2 text-sm font-medium">How should they reach you?</p>
-        <div className="grid grid-cols-4 gap-2">
-          {METHODS.map((m) => (
+      <div className="flex items-center gap-2 rounded-lg bg-primary/10 px-3 py-2 text-sm">
+        <Phone className="size-4 text-primary" />
+        {method === "call" ? (
+          <span>
+            <span className="font-medium">{proName.split(/\s+/)[0]} will call you.</span>{" "}
+            <button type="button" onClick={() => setShowOther((v) => !v)} className="text-primary underline-offset-2 hover:underline">
+              Prefer text or email?
+            </button>
+          </span>
+        ) : (
+          <span>
+            They&rsquo;ll reach you by <span className="font-medium">{method === "facetime" ? "FaceTime" : method}</span>.{" "}
+            <button type="button" onClick={() => { setMethod("call"); setShowOther(false); }} className="text-primary underline-offset-2 hover:underline">
+              Back to a call
+            </button>
+          </span>
+        )}
+      </div>
+      {showOther && method === "call" ? (
+        <div className="grid grid-cols-3 gap-2">
+          {OTHER_METHODS.map((m) => (
             <button
               key={m.id}
               type="button"
               onClick={() => setMethod(m.id)}
-              className={`flex flex-col items-center gap-1 rounded-lg border px-2 py-2 text-xs ${
-                method === m.id ? "border-primary bg-primary/15 text-primary" : "border-border"
-              }`}
+              className="flex flex-col items-center gap-1 rounded-lg border border-border px-2 py-2 text-xs"
             >
               <m.icon className="size-4" />
               {m.label}
             </button>
           ))}
         </div>
-      </div>
+      ) : null}
 
       <div className="grid gap-3 sm:grid-cols-2">
         <input

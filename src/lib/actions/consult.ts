@@ -2,7 +2,17 @@
 
 import { after } from "next/server";
 import { redirect } from "next/navigation";
-import { acceptOffer, passOffer, replyLater, startConsult, CONTACT_METHODS, type ContactMethod } from "@/lib/consult";
+import {
+  acceptOffer,
+  loadOffer,
+  passOffer,
+  recordEvent,
+  reopen,
+  replyLater,
+  startConsult,
+  CONTACT_METHODS,
+  type ContactMethod,
+} from "@/lib/consult";
 import { logAsk } from "@/lib/ask-log";
 
 /** Client taps Contact. */
@@ -43,6 +53,14 @@ export async function respondToOffer(formData: FormData) {
   if (action === "later") {
     await replyLater(offerId, token, message);
     redirect(`${base}&r=later`);
+  }
+  if (action === "done" || action === "no_answer") {
+    const loaded = await loadOffer(offerId, token);
+    if (loaded && loaded.consult.accepted_offer_id === loaded.offer.id) {
+      await recordEvent(loaded.consult, loaded.offer, action === "done" ? "pro_done" : "pro_no_answer");
+      if (action === "no_answer") await reopen(loaded.consult.id);
+    }
+    redirect(`${base}&r=${action}`);
   }
   if (action === "pass") {
     await passOffer(offerId, token);

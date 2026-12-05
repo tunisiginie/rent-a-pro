@@ -34,6 +34,7 @@ export type Consult = {
   accepted_at: string | null;
   escalated_at: string | null;
   help_request_id: string | null;
+  client_token: string | null;
   created_at: string;
 };
 
@@ -180,6 +181,7 @@ export async function startConsult(input: {
       category_slug: category,
       first_directory_expert_id: input.directoryExpertId ?? null,
       first_expert_id: input.expertId ?? null,
+      client_token: randomBytes(12).toString("hex"),
     })
     .select("*")
     .single<Consult>();
@@ -432,4 +434,108 @@ export async function sweepConsults() {
     .limit(20);
   for (const c of data ?? []) await escalate(c.id);
   return (data ?? []).length;
+}
+
+
+// ---------------------------------------------------------------------------
+// Staying in the loop: tap tracking + check-ins
+// ---------------------------------------------------------------------------
+
+export type EventKind =
+  | "tap_call"
+  | "tap_text"
+  | "tap_facetime"
+  | "tap_email"
+  | "checkin_sent"
+  | "client_yes"
+  | "client_no"
+  | "pro_done"
+  | "pro_no_answer";
+
+const EVENT_LABEL: Record<EventKind, string> = {
+  tap_call: "tapped CALL",
+  tap_text: "tapped TEXT",
+  tap_facetime: "tapped FACETIME",
+  tap_email: "tapped EMAIL",
+  checkin_sent: "check-in sent",
+  client_yes: "CLIENT: pro reached me",
+  client_no: "CLIENT: pro did NOT reach me",
+  pro_done: "PRO: connected / done",
+  pro_no_answer: "PRO: client didn't answer",
+};
+
+export async function recordEvent(consult: Consult, offer: Offer | null, kind: EventKind, notify = true) {
+  const admin = createAdminClient();
+  await admin.from("consult_events").insert({ consult_id: consult.id, offer_id: offer?.id ?? null, kind });
+  if (!notify) return;
+  const mins = Math.round((Date.now() - Date.parse(consult.created_at)) / 60000);
+  await sendEmail(
+    OPERATOR(),
+    `[Rent a Pro] ${offer?.name ?? "Client"} ${EVENT_LABEL[kind]}: ${consult.need_text.slice(0, 40)}`,
+    [
+      `${offer?.name ?? "Client"} ${EVENT_LABEL[kind]} (${mins} min after the request).`,
+      `Request: "${consult.need_text.slice(0, 300)}"`,
+      `Client: ${consult.client_name ?? "-"} / ${consult.client_contact}`,
+      `Status: ${statusUrl(consult.id)}`,
+    ].join("\n"),
+  );
+}
+
+/** Put an accepted request back out (pro never connected). The original pro is excluded. */
+export async function reopen(consultId: string) {
+  const admin = createAdminClient();
+  const { data: c } = await admin
+    .from("consults")
+    .update({ status: "reaching", accepted_offer_id: null, accepted_at: null, escalated_at: null })
+    .eq("id", consultId)
+    .eq("status", "accepted")
+    .select("accepted_offer_id")
+    .maybeSingle();
+  if (c === null) return false;
+  await admin
+    .from("consult_offers")
+    .update({ status: "passed" })
+    .eq("consult_id", consultId)
+    .eq("status", "accepted");
+  await escalate(consultId);
+  return true;
+}
+
+export const checkinUrl = (c: Pick<Consult, "id" | "client_token">) =>
+  `${SITE}/checkin/${c.id}?t=${c.client_token ?? ""}`;
+
+/** ~45 min after a pro accepts, ask both sides whether they connected. */
+export async function sendCheckins() {
+  const admin = createAdminClient();
+  const cutoff = new Date(Date.now() - 45 * 60 * 1000).toISOString();
+  const { data: due } = await admin
+    .from("consults")
+    .select("*")
+    .eq("status", "accepted")
+    .lt("accepted_at", cutoff)
+    .limit(30);
+  let sent = 0;
+  for (const c of (due ?? []) as Consult[]) {
+    const { count } = await admin
+      .from("consult_events")
+      .select("id", { count: "exact", head: true })
+      .eq("consult_id", c.id)
+      .eq("kind", "checkin_sent");
+    if (count) continue;
+    const { data: offer } = await admin.from("consult_offers").select("*").eq("id", c.accepted_offer_id).single<Offer>();
+    const pro = offer?.name ?? "your pro";
+    const clientMsg = `Did ${pro} reach you about "${c.need_text.slice(0, 80)}"? Tap to tell us: ${checkinUrl(c)}`;
+    if (isEmail(c.client_contact)) await sendEmail(c.client_contact, `Did ${pro} reach you?`, clientMsg);
+    else await sendSms(c.client_contact, `Rent a Pro: ${clientMsg}`);
+    if (offer?.email) {
+      await sendEmail(
+        offer.email,
+        `Did you connect with your Rent a Pro client?`,
+        `Quick check-in on "${c.need_text.slice(0, 80)}". Tap Done or No answer: ${respondUrl(offer)}`,
+      );
+    }
+    await recordEvent(c, offer ?? null, "checkin_sent", false);
+    sent++;
+  }
+  return sent;
 }
