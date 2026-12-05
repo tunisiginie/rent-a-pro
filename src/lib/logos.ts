@@ -70,19 +70,34 @@ export function logoCandidates(html: string, pageUrl: string): string[] {
     .filter((u) => (seen.has(u) ? false : (seen.add(u), true)));
 }
 
-const JUNK_EMAIL = /(\.(png|jpe?g|gif|webp|svg)$)|(@(sentry|wixpress|example|domain|email)\.)|^(no-?reply|donotreply)@/i;
+const JUNK_EMAIL = /(\.(png|jpe?g|gif|webp|svg)$)|(sentry|wixpress|example\.|domain\.com|email\.com|yoursite|godaddy|squarespace|wordpress)|^(no-?reply|donotreply)@/i;
+const VALID_EMAIL = /^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i;
+// Personal mailboxes small businesses use. Any other outside domain is usually the web designer.
+const FREE_MAIL = /@(gmail|yahoo|hotmail|outlook|aol|icloud|me|mac|live|msn|comcast|att|sbcglobal|verizon|proton|protonmail)\./i;
 
 /** Emails and phone numbers a business publishes on its own page. */
 export function contactsFrom(html: string, siteHost: string) {
   const emails = new Set<string>();
-  for (const m of html.matchAll(/mailto:([^"'?\s>]+)/gi)) emails.add(decodeURIComponent(m[1]).toLowerCase());
+  for (const m of html.matchAll(/mailto:([^"'?\s>]+)/gi)) {
+    try {
+      emails.add(decodeURIComponent(m[1]).toLowerCase().trim());
+    } catch {
+      /* bad encoding */
+    }
+  }
   for (const m of html.matchAll(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)) emails.add(m[0].toLowerCase());
-  const host = siteHost.replace(/^www\./, "");
+  const host = siteHost.replace(/^www\./, "").toLowerCase();
+  const root = host.split(".").slice(-2).join(".");
+  const ownDomain = (e: string) => {
+    const d = e.split("@")[1] ?? "";
+    return d === host || d.endsWith("." + root) || d === root;
+  };
   const goodEmails = [...emails]
-    .filter((e) => !JUNK_EMAIL.test(e) && e.length < 80)
-    // Prefer an address on their own domain, then named people over info@/support@.
+    .filter((e) => VALID_EMAIL.test(e) && !JUNK_EMAIL.test(e) && e.length < 80)
+    .filter((e) => ownDomain(e) || FREE_MAIL.test(e))
+    // Own domain first, then named people over info@/support@.
     .sort((a, b) => {
-      const own = (e: string) => (e.endsWith("@" + host) ? 0 : 1);
+      const own = (e: string) => (ownDomain(e) ? 0 : 1);
       const generic = (e: string) => (/^(info|support|hello|contact|office|admin|sales)@/.test(e) ? 1 : 0);
       return own(a) - own(b) || generic(a) - generic(b);
     });
