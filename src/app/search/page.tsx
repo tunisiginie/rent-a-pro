@@ -6,6 +6,7 @@ import {
   getCategories,
   getClosestExperts,
   searchDirectoryExperts,
+  getRandomDirectoryExperts,
   searchExperts,
 } from "@/lib/queries";
 import { sendDemandEmail } from "@/lib/email";
@@ -42,7 +43,9 @@ export default async function SearchPage({
   const activeCategory = categories.find((c) => c.slug === category);
   const hasClaimed = experts.length > 0;
   const hasAny = hasClaimed || directory.length > 0;
-  const closest = hasAny ? [] : await getClosestExperts(category);
+  const [closest, randomPros] = hasAny
+    ? [[], []]
+    : await Promise.all([getClosestExperts(category), getRandomDirectoryExperts(6)]);
 
   // Auto-alert the owner only when we truly have nothing (no-ops without RESEND_API_KEY).
   if (!hasAny && (q || category)) {
@@ -115,50 +118,47 @@ export default async function SearchPage({
         </div>
       ) : (
         <div className="space-y-8">
-          {/* Empty state */}
-          <div className="flex flex-col items-center gap-3 py-14 text-center">
-            <div className="flex size-14 items-center justify-center rounded-full bg-muted">
-              <SearchX className="size-6 text-muted-foreground" />
+          {/* 1. No match */}
+          <div className="flex items-center gap-3 pt-2">
+            <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-muted">
+              <SearchX className="size-5 text-muted-foreground" />
             </div>
             <div>
               <p className="font-semibold">
-                No pros found{q ? ` for "${q}"` : activeCategory ? ` in ${activeCategory.name}` : ""}
+                No experts for{q ? ` "${q}"` : activeCategory ? ` ${activeCategory.name}` : " that"} yet
               </p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                We don&rsquo;t have a match yet, but we&rsquo;re growing fast.
-              </p>
+              <p className="text-sm text-muted-foreground">We can find you one.</p>
             </div>
           </div>
 
-          {/* Closest pros fallback */}
-          {closest.length > 0 ? (
-            <div>
-              <p className="mb-3 text-sm font-medium text-muted-foreground">
-                Closest pros who might help
-              </p>
-              <div className="space-y-2">
-                {closest.map((e) => (
-                  <ExpertCard key={e.id} expert={e} />
-                ))}
-              </div>
-            </div>
-          ) : null}
-
-          {/* 12h guarantee: we go recruit a pro for this request */}
+          {/* 2. 12h guarantee: we go recruit a pro for this request */}
           <div className="space-y-3 rounded-xl border border-primary/30 bg-card p-6 text-center">
             <p className="font-semibold">Get me a pro within 12 hours</p>
             <p className="text-sm text-muted-foreground">
               Tell us what you need. We&rsquo;ll find and contact real pros for you and have an
               answer back within 12 hours.
             </p>
-            <Button
-              size="lg"
-              className="w-full"
-              render={<Link href={requestHref} />}
-            >
+            <Button size="lg" className="w-full" render={<Link href={requestHref} />}>
               <Clock /> Find me one in 12h
             </Button>
           </div>
+
+          {/* 3. Other experts to browse */}
+          {closest.length + randomPros.length > 0 ? (
+            <div>
+              <h2 className="mb-3 text-sm font-medium text-muted-foreground">
+                Other experts you can talk to
+              </h2>
+              <div className="space-y-2">
+                {closest.map((e) => (
+                  <ExpertCard key={e.id} expert={e} />
+                ))}
+                {randomPros.map((d) => (
+                  <DirectoryCard key={d.id} expert={d} />
+                ))}
+              </div>
+            </div>
+          ) : null}
 
           {/* Demand capture CTAs */}
           <div className="space-y-3 rounded-xl border border-border/60 bg-card p-6">

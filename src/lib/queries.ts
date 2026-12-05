@@ -132,6 +132,24 @@ export async function searchDirectoryExperts({
   return (data as DirectoryExpert[]) ?? [];
 }
 
+/** A random handful of listed pros, shown under an empty search. */
+export async function getRandomDirectoryExperts(limit = 6): Promise<DirectoryExpert[]> {
+  if (!isSupabaseConfigured()) return [];
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("directory_experts")
+    .select("*")
+    .eq("status", "listed")
+    .eq("claimed", false)
+    .limit(200);
+  const pool = (data as DirectoryExpert[]) ?? [];
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  return pool.slice(0, limit);
+}
+
 export async function getDirectoryExpert(
   id: string,
 ): Promise<DirectoryExpert | null> {
