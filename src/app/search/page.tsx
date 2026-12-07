@@ -2,6 +2,7 @@ import Link from "next/link";
 import { after } from "next/server";
 import { isBot, isPrefetch, logAsk } from "@/lib/ask-log";
 import { headers } from "next/headers";
+import { geoFromHeaders, nearness } from "@/lib/geo";
 import { Clock, SearchX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -55,6 +56,14 @@ export default async function SearchPage({
   if (ctx) requestParams.set("ctx", ctx.slice(0, 800));
   const requestHref = `/request${requestParams.size ? `?${requestParams}` : ""}`;
 
+  // Local pros first: same city, then same state, then everyone else.
+  const geo = geoFromHeaders(await headers());
+  const byNear = <T extends { location?: string | null }>(list: T[]) =>
+    list
+      .map((x, i) => ({ x, i, n: nearness(x.location, geo) }))
+      .sort((a, b) => b.n - a.n || a.i - b.i)
+      .map((r) => r.x);
+  directory.splice(0, directory.length, ...byNear(directory));
   const [first, ...rest] = experts;
   const total = experts.length + directory.length;
   // Only real asks: a typed or spoken query from a person. Category browsing and bots
@@ -82,6 +91,7 @@ export default async function SearchPage({
         {total} {total === 1 ? "pro" : "pros"}
         {q ? ` for "${q}"` : ""}
         {activeCategory ? ` in ${activeCategory.name}` : ""}
+        {hasAny && geo.city ? ` · closest to ${geo.city} first` : ""}
       </p>
 
       {hasAny ? (

@@ -14,6 +14,8 @@ import {
   type ContactMethod,
 } from "@/lib/consult";
 import { logAsk } from "@/lib/ask-log";
+import { headers } from "next/headers";
+import { geoFromHeaders } from "@/lib/geo";
 
 /** Client taps Contact. */
 export async function contactPro(formData: FormData) {
@@ -34,7 +36,8 @@ export async function contactPro(formData: FormData) {
   if ((preferred === "call" || preferred === "text" || preferred === "facetime") && contact.replace(/\D/g, "").length < 10)
     fail("Add a phone number so they can call or text you.");
 
-  const consult = await startConsult({ need, name, contact, preferred, directoryExpertId, expertId });
+  const location = geoFromHeaders(await headers()).label;
+  const consult = await startConsult({ need, name, contact, preferred, directoryExpertId, expertId, location });
   after(() => logAsk("request", `[contact] ${need}`, { path: `/consult/${consult.id}` }));
   redirect(`/consult/${consult.id}`);
 }

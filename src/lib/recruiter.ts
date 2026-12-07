@@ -5,6 +5,7 @@ import { FROM_EMAIL } from "@/lib/email-from";
 import { backfillLogos, collectLogo } from "@/lib/logos";
 import { introCampaignStarted, sendIntroBatch } from "@/lib/intro";
 import { askDigest } from "@/lib/ask-log";
+import { PRO_VALUES, WHAT_WE_DO, bullets, greeting } from "@/lib/pro-pitch";
 
 // Recruiter agent.
 // Fires when a client submits a help request (and again from the hourly cron).
@@ -32,8 +33,18 @@ const WAVES = [
   "independent creators, authors, bloggers and YouTubers who demonstrably know this topic, plus retired or semi-retired pros",
   "small local businesses and shops that sell or service things related to this problem (their staff often consult)",
 ];
-const waveFocus = (n: number) =>
-  WAVES[n % WAVES.length] + (n >= WAVES.length ? " (use different search terms and regions than before)" : "");
+// Radius widens wave by wave: their city, then the metro, then the state, then anywhere (remote).
+const RADIUS = [
+  (loc: string) => `based in or right around ${loc} (same city)`,
+  (loc: string) => `within about 30 miles of ${loc} (the wider metro area)`,
+  (loc: string) => `anywhere in the same state as ${loc}`,
+  () => "anywhere in the US, as long as they offer remote/phone consults",
+];
+const waveFocus = (n: number, loc: string | null) => {
+  const pool = WAVES[n % WAVES.length];
+  const where = loc ? RADIUS[Math.min(n, RADIUS.length - 1)](loc) : "anywhere, preferring remote consults";
+  return `${pool}; location: ${where}` + (n >= WAVES.length ? " (use different search terms than before)" : "");
+};
 const MODEL = process.env.RECRUITER_MODEL || "claude-opus-4-8";
 
 type HelpRequest = {
@@ -48,6 +59,7 @@ type HelpRequest = {
   last_recruit_at: string | null;
   recruit_runs: number;
   escalated_at: string | null;
+  client_location?: string | null;
 };
 
 type Found = {
@@ -127,7 +139,8 @@ A client needs help with:
 """${need.slice(0, 2500)}"""
 ${req.category_slug ? `Category: ${req.category_slug}` : ""}
 
-This is search wave ${wave + 1}. Focus this wave on: ${waveFocus(wave)}.
+${req.client_location ? `The client is in ${req.client_location}. Local pros first, then widen.` : ""}
+This is search wave ${wave + 1}. Focus this wave on: ${waveFocus(wave, req.client_location ?? null)}.
 ${exclude.length ? `Already contacted (do NOT return these again): ${exclude.slice(0, 80).join("; ")}` : ""}
 
 Use web search to find ${howMany} real, currently active people or small businesses who could answer this, preferably ones who would do a short remote paid consultation.
@@ -164,17 +177,22 @@ Reply with ONLY a JSON array, no prose:
 }
 
 const inviteEmail = (name: string, need: string) => [
-  `Hi ${name},`,
+  greeting(name),
   "",
-  "I run Rent a Pro, a marketplace where clients pay professionals for quick answers.",
-  "A client has a question that fits your expertise and needs an answer within 12 hours:",
+  `I'm Manet, founder of Rent a Pro (rentapro.dev). ${WHAT_WE_DO}`,
+  "",
+  "A client needs help in your area of expertise right now:",
   `"${need.slice(0, 1200)}"`,
   "",
-  "Would you take a short paid consult on it? You name your own fee, and the client pays it.",
-  "Just reply with your rate and when you could talk, and I'll set it up.",
+  "Want it? Reply with your rate and when you can call them, and I'll connect you. You set the price.",
   "",
-  "If you like it, you can keep getting clients like this by joining as a pro:",
-  `${siteUrl()}/signup`,
+  "Why pros work with us:",
+  bullets(PRO_VALUES),
+  "",
+  `Get requests like this automatically: ${siteUrl()}/become-an-expert`,
+  "",
+  "Manet | (707) 494-9005",
+  "Rent a Pro | rentapro.dev",
   "",
   'Not interested? Reply "no" and we won\'t contact you again.',
 ].join("\n");

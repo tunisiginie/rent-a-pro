@@ -8,6 +8,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { hasServiceRole } from "@/lib/supabase/env";
 import { logAsk } from "@/lib/ask-log";
+import { headers } from "next/headers";
+import { geoFromHeaders } from "@/lib/geo";
 import { runRecruiter } from "@/lib/recruiter";
 
 /** Client submits a question. The recruiter agent fires right after the response. */
@@ -34,6 +36,10 @@ export async function submitHelpRequest(formData: FormData) {
     back("We couldn't save your request just now. Please try again in a minute.");
   }
 
+  const geo = geoFromHeaders(await headers());
+  if (geo.label && hasServiceRole()) {
+    await createAdminClient().from("help_requests").update({ client_location: geo.label }).eq("id", id);
+  }
   after(() => logAsk("request", need, { path: `/request/${id}` }));
   if (hasServiceRole()) after(() => runRecruiter(id as string, "new"));
   else console.warn("SUPABASE_SERVICE_ROLE_KEY missing: recruiter agent skipped");

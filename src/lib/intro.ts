@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { FROM_EMAIL } from "@/lib/email-from";
+import { HOW_IT_WORKS, PRO_VALUES, WHAT_WE_DO, bullets, greeting } from "@/lib/pro-pitch";
 
 // One-time intro email to every listed pro: what Rent a Pro is and why it's
 // extra revenue + leads for them. Tracked in recruit_outreach (kind 'intro'),
@@ -23,23 +24,22 @@ const BUSINESS_ADDRESS = process.env.INTRO_MAILING_ADDRESS || "1261 Jackson St, 
 const BUSINESS_PHONE = process.env.INTRO_PHONE || "(707) 494-9005";
 
 export function introEmail(name: string, id: string) {
-  const first = name.split(/\s+/)[0];
   return {
-    subject: `Paid requests from local clients for ${name}`,
+    subject: `Free local customers for ${name}`,
     text: [
-      `Hi ${first},`,
+      greeting(name),
       "",
-      `Quick intro: I'm Manet, founder of Rent a Pro (rentapro.dev). ${name} is listed on our site, and people near you are asking for help in your field.`,
+      `I'm Manet, founder of Rent a Pro (rentapro.dev). ${WHAT_WE_DO} ${name} is already listed with us.`,
+      "",
+      "What you get:",
+      bullets(PRO_VALUES),
       "",
       "How it works:",
-      '• Someone has a problem, like "my water heater keeps shutting off".',
-      "• We email or text you the details right away.",
-      "• Tap Accept and you get their phone or email. You reach out, quote your own rate, and the job is yours.",
-      "• Busy? Tap Reply later or Pass. Free to join, no contracts.",
+      bullets(HOW_IT_WORKS),
       "",
       `Own your profile in 5 clicks so requests come straight to you: ${SITE}/become-an-expert?listing=${id}`,
       "",
-      `Questions? Call or text me at ${BUSINESS_PHONE || "the number below"}, or just reply.`,
+      `Questions? Call or text me at ${BUSINESS_PHONE || "the number below"}, or just reply. Happy to walk you through it.`,
       "",
       BUSINESS_PHONE ? `Manet | ${BUSINESS_PHONE}` : "Manet",
       `Rent a Pro | ${SITE.replace("https://", "")}`,

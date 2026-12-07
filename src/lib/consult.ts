@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { FROM_EMAIL } from "@/lib/email-from";
 import { sendSms } from "@/lib/sms";
+import { nearness, parseLabel } from "@/lib/geo";
 
 // "Contact a pro" flow:
 //   client asks -> the chosen pro is offered the job instantly (email + text)
@@ -35,6 +36,7 @@ export type Consult = {
   escalated_at: string | null;
   help_request_id: string | null;
   client_token: string | null;
+  client_location?: string | null;
   created_at: string;
 };
 
@@ -55,6 +57,7 @@ export type Offer = {
 };
 
 type Target = {
+  near?: number;
   directory_expert_id?: string | null;
   expert_id?: string | null;
   name: string;
@@ -118,6 +121,8 @@ async function offerTo(consult: Consult, targets: Target[], wave: number) {
             "",
             "First pro to accept gets the client. Accept and we'll show you their contact info right away.",
             "",
+            "New to Rent a Pro? We bring you free local customers, more visibility, and clients who stay yours for life. No signup fees; we take a small % when you get paid.",
+            "",
             "Manet | Rent a Pro",
             "rentapro.dev",
           ].join("\n"),
@@ -142,6 +147,7 @@ export async function startConsult(input: {
   preferred: ContactMethod;
   directoryExpertId?: string | null;
   expertId?: string | null;
+  location?: string | null;
 }) {
   const admin = createAdminClient();
 
@@ -182,6 +188,7 @@ export async function startConsult(input: {
       first_directory_expert_id: input.directoryExpertId ?? null,
       first_expert_id: input.expertId ?? null,
       client_token: randomBytes(12).toString("hex"),
+      client_location: input.location ?? null,
     })
     .select("*")
     .single<Consult>();
@@ -245,7 +252,7 @@ export async function escalate(consultId: string, _reason = "no answer in 1:15")
   // Then listed pros with a way to reach them.
   let dirQ = admin
     .from("directory_experts")
-    .select("id, display_name, public_email, public_phone")
+    .select("id, display_name, public_email, public_phone, location")
     .eq("status", "listed");
   if (claimed.category_slug) dirQ = dirQ.contains("category_slugs", [claimed.category_slug]);
   const { data: dirs } = await dirQ.limit(60);
@@ -253,14 +260,23 @@ export async function escalate(consultId: string, _reason = "no answer in 1:15")
     if (seenDir.has(d.id)) continue;
     if (d.public_email && seenEmail.has(d.public_email.toLowerCase())) continue;
     if (!d.public_email && !d.public_phone) continue;
-    targets.push({ directory_expert_id: d.id, name: d.display_name, email: d.public_email, phone: d.public_phone });
+    targets.push({
+      directory_expert_id: d.id,
+      name: d.display_name,
+      email: d.public_email,
+      phone: d.public_phone,
+      near: nearness(d.location, parseLabel(claimed.client_location)),
+    });
   }
   // Optouts never get offers.
   const { data: optouts } = await admin.from("recruit_outreach").select("contact").eq("kind", "optout");
   const blocked = new Set((optouts ?? []).map((o) => String(o.contact ?? "").toLowerCase()));
+  // Nearest pros first (same city, then same state), shuffled within each ring.
   const pick = targets
     .filter((t) => !t.email || !blocked.has(t.email.toLowerCase()))
-    .sort(() => Math.random() - 0.5)
+    .map((t) => ({ t, r: Math.random() }))
+    .sort((a, b) => (b.t.near ?? 0) - (a.t.near ?? 0) || a.r - b.r)
+    .map((x) => x.t)
     .slice(0, WAVE_SIZE);
 
   const reached = await offerTo(claimed, pick, 1);
@@ -274,6 +290,7 @@ export async function escalate(consultId: string, _reason = "no answer in 1:15")
         requester_name: claimed.client_name,
         requester_contact: claimed.client_contact,
         category_slug: claimed.category_slug,
+        client_location: claimed.client_location ?? null,
       })
       .select("id")
       .single();
