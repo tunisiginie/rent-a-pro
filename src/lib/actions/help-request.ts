@@ -91,3 +91,14 @@ export async function setHelpRequestStatus(formData: FormData) {
   revalidatePath("/admin");
   revalidatePath(`/request/${id}`);
 }
+
+/** Admin: run another search wave for a request right now. */
+export async function searchAgainNow(formData: FormData) {
+  const profile = await getProfile();
+  if (!profile?.is_admin) throw new Error("Not authorized.");
+  const id = String(formData.get("request_id"));
+  const admin = createAdminClient();
+  await admin.from("help_requests").update({ status: "recruiting" }).eq("id", id).in("status", ["open", "recruiting", "escalated", "closed"]);
+  after(() => runRecruiter(id, "context"));
+  revalidatePath("/admin");
+}

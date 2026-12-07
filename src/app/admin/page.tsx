@@ -1,7 +1,7 @@
 import { requireAdmin } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { approveExpert, rejectExpert, fetchProLogos, sendProIntros } from "@/lib/actions/admin";
-import { answerHelpRequest, setHelpRequestStatus } from "@/lib/actions/help-request";
+import { answerHelpRequest, searchAgainNow, setHelpRequestStatus } from "@/lib/actions/help-request";
 import { MIN_PROS } from "@/lib/recruiter";
 import type { ExpertProfile } from "@/lib/types";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -138,6 +138,12 @@ export default async function AdminPage() {
                           </form>
                         ))}
                       </div>
+                      <form action={searchAgainNow}>
+                        <input type="hidden" name="request_id" value={r.id} />
+                        <Button type="submit" size="sm" variant="secondary">
+                          Search again now
+                        </Button>
+                      </form>
                       <form action={answerHelpRequest} className="space-y-2">
                         <input type="hidden" name="request_id" value={r.id} />
                         <textarea
