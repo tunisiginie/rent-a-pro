@@ -21,7 +21,6 @@ const SLA_MS = 12 * HOUR;
 const RERUN_IN_SLA_MS = 1 * HOUR; // a new search wave every hour inside the 12h window
 const RERUN_AFTER_SLA_MS = 6 * HOUR; // then every 6h until matched/closed
 const MAX_WAVES = Number(process.env.RECRUIT_MAX_WAVES || 20); // bounds API spend per request
-const FOLLOW_UP_AFTER_MS = 4 * HOUR;
 const ESCALATE_AFTER_MS = 9 * HOUR; // operator alert at 9h of 12h
 const ACTIVE_STATUSES = ["open", "recruiting", "escalated"];
 
