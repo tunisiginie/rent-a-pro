@@ -87,3 +87,9 @@ export async function askDigest() {
     ].join("\n"),
   };
 }
+
+/** Search engines, link previewers, uptime checkers and scripts. */
+export function isBot(h: Headers) {
+  const ua = h.get("user-agent") ?? "";
+  return !ua || /bot|crawl|spider|slurp|preview|facebookexternalhit|embedly|quora|whatsapp|telegram|discord|curl|wget|python|axios|node-fetch|headless|lighthouse|monitor|vercel-screenshot/i.test(ua);
+}

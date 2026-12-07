@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { after } from "next/server";
-import { isPrefetch, logAsk } from "@/lib/ask-log";
+import { isBot, isPrefetch, logAsk } from "@/lib/ask-log";
 import { headers } from "next/headers";
 import { Clock, SearchX } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -57,7 +57,10 @@ export default async function SearchPage({
 
   const [first, ...rest] = experts;
   const total = experts.length + directory.length;
-  if ((q || category) && !isPrefetch(await headers())) {
+  // Only real asks: a typed or spoken query from a person. Category browsing and bots
+  // (crawlers open every category link at once) are not logged or emailed.
+  const h = await headers();
+  if (q && !isPrefetch(h) && !isBot(h)) {
     after(() =>
       logAsk("search", [q, category ? `(category: ${category})` : ""].filter(Boolean).join(" "), {
         results: total,

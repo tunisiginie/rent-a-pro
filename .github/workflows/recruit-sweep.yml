@@ -18,5 +18,8 @@ jobs:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
           SITE_URL: ${{ vars.SITE_URL || 'https://rentapro.dev' }}
         run: |
-          if [ -z "$CRON_SECRET" ]; then echo "CRON_SECRET repo secret is not set"; exit 1; fi
+          if [ -z "$CRON_SECRET" ]; then
+            echo "::warning::CRON_SECRET repo secret is not set; skipping the sweep. Add it in Settings > Secrets > Actions."
+            exit 0
+          fi
           curl -fsS --max-time 300 -H "Authorization: Bearer $CRON_SECRET" "$SITE_URL/api/cron/recruit"
