@@ -23,7 +23,12 @@ import { BookingStatusBadge } from "@/components/booking-status-badge";
 import { AcceptRequestForm } from "@/components/dashboard/accept-request-form";
 import { WeeklyAvailabilityGrid } from "@/components/weekly-availability-grid";
 
-export default async function DashboardPage() {
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ claimed?: string }>;
+}) {
+  const { claimed } = await searchParams;
   await requireUser();
   const expert = await getMyExpertProfile();
   if (!expert) redirect("/become-an-expert");
@@ -44,6 +49,14 @@ export default async function DashboardPage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-8 px-4 py-8">
+      {claimed ? (
+        <div className="mb-6 rounded-xl border border-success/40 bg-success/10 p-4">
+          <p className="font-semibold">You&rsquo;re in. We built your profile from your listing.</p>
+          <p className="text-sm text-muted-foreground">
+            Customer requests now come straight to you. Check your details below and set your rate.
+          </p>
+        </div>
+      ) : null}
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">Expert dashboard</h1>
         {expert.status === "approved" ? (

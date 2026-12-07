@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { FROM_EMAIL } from "@/lib/email-from";
 import { sendSms } from "@/lib/sms";
 import { nearness, parseLabel } from "@/lib/geo";
+import { claimUrl } from "@/lib/claim";
 
 // "Contact a pro" flow:
 //   client asks -> the chosen pro is offered the job instantly (email + text)
@@ -122,6 +123,7 @@ async function offerTo(consult: Consult, targets: Target[], wave: number) {
             "First pro to accept gets the client. Accept and we'll show you their contact info right away.",
             "",
             "New to Rent a Pro? We bring you free local customers, more visibility, and clients who stay yours for life. No signup fees; we take a small % when you get paid.",
+            t.directory_expert_id ? `Get these first, enroll in 1 click: ${claimUrl(t.directory_expert_id, t.email)}` : "",
             "",
             "Manet | Rent a Pro",
             "rentapro.dev",

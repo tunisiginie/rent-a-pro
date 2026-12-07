@@ -379,48 +379,6 @@ export async function runRecruiter(requestId: string, reason: "new" | "cron" | "
   }
 }
 
-/** One follow-up to recruits who haven't replied, carrying any new client details. */
-async function followUps(req: HelpRequest) {
-  if (!canEmailOutsiders()) return 0;
-  const admin = createAdminClient();
-  const cutoff = new Date(Date.now() - FOLLOW_UP_AFTER_MS).toISOString();
-  const { data: rows } = await admin
-    .from("recruit_outreach")
-    .select("id, name, contact")
-    .eq("request_id", req.id)
-    .eq("kind", "recruit")
-    .eq("status", "emailed")
-    .is("followed_up_at", null)
-    .lt("created_at", cutoff)
-    .limit(20);
-  if (!rows?.length) return 0;
-  const need = fullNeed(req.need_text, await getNotes(req.id));
-  let n = 0;
-  for (const r of rows) {
-    if (!r.contact || !r.contact.includes("@")) continue;
-    await sendEmail(
-      r.contact,
-      `Following up: paid consult, your rate`,
-      [
-        `Hi ${r.name},`,
-        "",
-        "Quick follow-up. This client still needs a pro:",
-        `"${need.slice(0, 1200)}"`,
-        "",
-        "You set the fee for a short consult and the client pays it. Reply with your rate and a time that works.",
-        "",
-        'Not for you? Reply "no" and we won\'t follow up again.',
-      ].join("\n"),
-    );
-    await admin
-      .from("recruit_outreach")
-      .update({ followed_up_at: new Date().toISOString(), status: "followed_up" })
-      .eq("id", r.id);
-    n++;
-  }
-  return n;
-}
-
 /** Hourly sweep: run the next search wave, follow up, and escalate near the deadline. */
 export async function sweepRequests() {
   const admin = createAdminClient();
@@ -453,8 +411,7 @@ export async function sweepRequests() {
       req.status = "escalated";
     }
     await runRecruiter(req.id, "cron");
-    const fu = await followUps(req);
-    results.push({ id: req.id, action: `wave-check${fu ? `, ${fu} follow-ups` : ""}` });
+    results.push({ id: req.id, action: "wave-check" });
   }
   // Contact requests whose client left before the 1:15 escalation fired.
   const { sweepConsults, sendCheckins } = await import("@/lib/consult");
@@ -462,6 +419,11 @@ export async function sweepRequests() {
   if (stale) results.push({ id: "consults", action: `escalated ${stale}` });
   const checkins = await sendCheckins().catch(() => 0);
   if (checkins) results.push({ id: "checkins", action: `sent ${checkins}` });
+  const { runProSequences, sendClientApologies } = await import("@/lib/sequences");
+  const seq = await runProSequences().catch(() => 0);
+  if (seq) results.push({ id: "pro-sequence", action: `sent ${seq}` });
+  const sorry = await sendClientApologies().catch(() => 0);
+  if (sorry) results.push({ id: "client-updates", action: `sent ${sorry}` });
   // Keep pulling logos for listings that don't have one yet.
   const logos = await backfillLogos(25, 90_000).catch(() => null);
   if (logos) results.push({ id: "logos", action: `found ${logos.found}/${logos.tried}, ${logos.remaining} left` });

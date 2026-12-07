@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { FROM_EMAIL } from "@/lib/email-from";
+import { claimUrl } from "@/lib/claim";
 import { HOW_IT_WORKS, PRO_VALUES, WHAT_WE_DO, bullets, greeting } from "@/lib/pro-pitch";
 
 // One-time intro email to every listed pro: what Rent a Pro is and why it's
@@ -23,7 +24,7 @@ const SENDER_NAME = "Manet from Rent a Pro";
 const BUSINESS_ADDRESS = process.env.INTRO_MAILING_ADDRESS || "1261 Jackson St, San Francisco, CA 94109";
 const BUSINESS_PHONE = process.env.INTRO_PHONE || "(707) 494-9005";
 
-export function introEmail(name: string, id: string) {
+export function introEmail(name: string, id: string, email?: string | null) {
   return {
     subject: `Free local customers for ${name}`,
     text: [
@@ -37,7 +38,7 @@ export function introEmail(name: string, id: string) {
       "How it works:",
       bullets(HOW_IT_WORKS),
       "",
-      `Own your profile in 5 clicks so requests come straight to you: ${SITE}/become-an-expert?listing=${id}`,
+      `Own your profile in 1 click so requests come straight to you: ${claimUrl(id, email)}`,
       "",
       `Questions? Call or text me at ${BUSINESS_PHONE || "the number below"}, or just reply. Happy to walk you through it.`,
       "",
@@ -92,7 +93,7 @@ export async function sendIntroBatch(limit = INTRO_DAILY_CAP) {
 
   let sent = 0;
   for (const p of queue) {
-    const { subject, text } = introEmail(p.display_name, p.id);
+    const { subject, text } = introEmail(p.display_name, p.id, p.public_email);
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
