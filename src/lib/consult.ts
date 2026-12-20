@@ -439,7 +439,7 @@ export async function acceptOffer(offerId: string, token: string) {
       [msg, "", `Your request: "${consult.need_text.slice(0, 400)}"`, "", `Status: ${statusUrl(consult.id)}`].join("\n"),
     );
   } else {
-    if (consult.sms_consent) await sendSms(consult.client_contact, `Rent a Pro: ${msg} Status: ${statusUrl(consult.id)}`);
+    if (consult.sms_consent) await sendSms(consult.client_contact, `Rent a Pro: ${msg} Status: ${statusUrl(consult.id)} Reply STOP to opt out.`);
   }
   await sendEmail(OPERATOR(), `[Rent a Pro] ${offer.name} accepted: ${consult.need_text.slice(0, 50)}`, [
     `"${consult.need_text}"`,
@@ -466,7 +466,7 @@ export async function replyLater(offerId: string, token: string, message: string
     if (isEmail(consult.client_contact)) {
       await sendEmail(consult.client_contact, `Message from ${offer.name}`, `${body}\n\nStatus: ${statusUrl(consult.id)}`);
     } else {
-      if (consult.sms_consent) await sendSms(consult.client_contact, `Rent a Pro: ${body}`);
+      if (consult.sms_consent) await sendSms(consult.client_contact, `Rent a Pro: ${body} Reply STOP to opt out.`);
     }
   }
   return true;
@@ -590,7 +590,7 @@ export async function sendCheckins() {
     const pro = offer?.name ?? "your pro";
     const clientMsg = `Did ${pro} reach you about "${c.need_text.slice(0, 80)}"? Tap to tell us: ${checkinUrl(c)}`;
     if (isEmail(c.client_contact)) await sendEmail(c.client_contact, `Did ${pro} reach you?`, clientMsg);
-    else if (c.sms_consent) await sendSms(c.client_contact, `Rent a Pro: ${clientMsg}`);
+    else if (c.sms_consent) await sendSms(c.client_contact, `Rent a Pro: ${clientMsg} Reply STOP to opt out.`);
     if (offer?.email) {
       await sendEmail(
         offer.email,
