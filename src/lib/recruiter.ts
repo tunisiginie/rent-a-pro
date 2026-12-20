@@ -5,8 +5,6 @@ import { FROM_EMAIL } from "@/lib/email-from";
 import { backfillLogos, collectLogo } from "@/lib/logos";
 import { introCampaignStarted, sendIntroBatch } from "@/lib/intro";
 import { askDigest } from "@/lib/ask-log";
-import { PRO_VALUES, WHAT_WE_DO, bullets, greeting } from "@/lib/pro-pitch";
-import { claimUrl } from "@/lib/claim";
 
 // Recruiter agent.
 // Fires when a client submits a help request (and again from the hourly cron).
@@ -176,27 +174,6 @@ Reply with ONLY a JSON array, no prose:
   }
 }
 
-const inviteEmail = (name: string, need: string, joinUrl: string) => [
-  greeting(name),
-  "",
-  `I'm Manet, founder of Rent a Pro (rentapro.dev). ${WHAT_WE_DO}`,
-  "",
-  "A client needs help in your area of expertise right now:",
-  `"${need.slice(0, 1200)}"`,
-  "",
-  "Want it? Reply with your rate and when you can call them, and I'll connect you. You set the price.",
-  "",
-  "Why pros work with us:",
-  bullets(PRO_VALUES),
-  "",
-  `Take this client and get requests like it, 1 click, no password: ${joinUrl}`,
-  "",
-  "Manet | (707) 494-9005",
-  "Rent a Pro | rentapro.dev",
-  "",
-  'Not interested? Reply "no" and we won\'t contact you again.',
-].join("\n");
-
 const callScript = (need: string) =>
   `"Hi, I'm with Rent a Pro. A client needs help with: ${need.slice(0, 200)}. Would you do a short paid consult? You set your own fee and the client pays it."`;
 
@@ -324,15 +301,15 @@ export async function runRecruiter(requestId: string, reason: "new" | "cron" | "
             .eq("kind", "optout")
             .eq("contact", f.public_email)
         : { count: 0 };
-      if (f.public_email && canEmailOutsiders() && !optedOut) {
-        const ok = await sendEmail(
-          f.public_email,
-          `Paid consult request: your rate, answer within 12h`,
-          inviteEmail(f.display_name, need, claimUrl(dir?.id ?? null, f.public_email)),
-        );
-        status = ok ? "emailed" : "queued";
-      } else if (f.public_email || f.public_phone) {
-        status = f.public_email ? "queued" : "call";
+      if ((f.public_email || f.public_phone) && !optedOut) {
+        // One-tap Accept page: first pro to accept gets the client's contact right away.
+        const { offerHelpRequest } = await import("@/lib/consult");
+        const reached = await offerHelpRequest(
+          req,
+          [{ directory_expert_id: dir?.id ?? null, name: f.display_name, email: f.public_email ?? null, phone: f.public_phone ?? null }],
+          wave + 1,
+        ).catch(() => 0);
+        status = reached ? "emailed" : f.public_email ? "queued" : "call";
       }
 
       await admin.from("recruit_outreach").insert({

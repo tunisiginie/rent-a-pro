@@ -141,6 +141,46 @@ async function offerTo(consult: Consult, targets: Target[], wave: number) {
   return reached;
 }
 
+/**
+ * The 12h search found pros for a help request: offer them the job with the same
+ * one-tap Accept / Later / Pass page, instead of asking them to reply by email.
+ * One consult per help request; its 1:15 fan-out is skipped because the recruiter
+ * already runs its own search waves.
+ */
+export async function offerHelpRequest(
+  req: { id: string; need_text: string; requester_name: string | null; requester_contact: string; category_slug: string | null; client_location?: string | null },
+  targets: Target[],
+  wave: number,
+) {
+  const admin = createAdminClient();
+  let { data: consult } = await admin
+    .from("consults")
+    .select("*")
+    .eq("help_request_id", req.id)
+    .maybeSingle<Consult>();
+  if (!consult) {
+    const now = new Date().toISOString();
+    const { data: created } = await admin
+      .from("consults")
+      .insert({
+        need_text: req.need_text.slice(0, 4000),
+        client_name: req.requester_name?.slice(0, 120) || null,
+        client_contact: req.requester_contact.slice(0, 200),
+        preferred: isEmail(req.requester_contact) ? "email" : "call",
+        category_slug: req.category_slug,
+        client_token: randomBytes(12).toString("hex"),
+        client_location: req.client_location ?? null,
+        help_request_id: req.id,
+        escalated_at: now,
+      })
+      .select("*")
+      .single<Consult>();
+    consult = created;
+  }
+  if (!consult || consult.status !== "reaching") return 0;
+  return offerTo(consult, targets, wave);
+}
+
 /** Client asked a specific pro. Creates the consult and offers it to that pro instantly. */
 export async function startConsult(input: {
   need: string;
