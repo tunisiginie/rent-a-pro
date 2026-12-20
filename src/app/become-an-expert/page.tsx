@@ -1,11 +1,12 @@
 import { redirect } from "next/navigation";
-import { requireUser, getMyExpertProfile } from "@/lib/auth";
+import { getUser, getMyExpertProfile } from "@/lib/auth";
 import { getCategories } from "@/lib/queries";
 import { createExpertProfile } from "@/lib/actions/expert";
 import { ExpertProfileForm } from "@/components/expert-profile-form";
 
 export default async function BecomeAnExpertPage() {
-  await requireUser();
+  // New pros go straight to sign-up and come back here afterwards.
+  if (!(await getUser())) redirect("/signup?next=/become-an-expert");
   const existing = await getMyExpertProfile();
   if (existing) redirect("/dashboard");
 

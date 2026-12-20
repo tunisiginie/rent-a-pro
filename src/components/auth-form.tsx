@@ -33,6 +33,9 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
     }
     setPending(true);
     const supabase = createClient();
+    // Send people back where they started (only same-site paths).
+    const nextParam = new URLSearchParams(window.location.search).get("next") || "/";
+    const next = nextParam.startsWith("/") && !nextParam.startsWith("//") ? nextParam : "/";
     try {
       if (isSignup) {
         const { error } = await supabase.auth.signUp({
@@ -40,7 +43,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
           password,
           options: {
             data: { full_name: fullName },
-            emailRedirectTo: `${window.location.origin}/auth/callback`,
+            emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`,
           },
         });
         if (error) throw error;
@@ -52,7 +55,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         });
         if (error) throw error;
       }
-      router.push("/");
+      router.push(next);
       router.refresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Something went wrong.");
