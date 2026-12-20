@@ -16,8 +16,8 @@ function sign(id: string, email: string, exp: number) {
     .slice(0, 32);
 }
 
-export function claimUrl(listingId: string, email: string | null | undefined) {
-  if (!email || !email.includes("@")) return `${SITE}/become-an-expert`;
+export function claimUrl(listingId: string | null, email: string | null | undefined) {
+  if (!listingId || !email || !email.includes("@")) return `${SITE}/become-an-expert`;
   const exp = Math.floor(Date.now() / 1000) + TTL_DAYS * 86400;
   const q = new URLSearchParams({ e: email.toLowerCase(), x: String(exp), t: sign(listingId, email, exp) });
   return `${SITE}/claim/${listingId}?${q}`;

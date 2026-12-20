@@ -6,6 +6,7 @@ import { backfillLogos, collectLogo } from "@/lib/logos";
 import { introCampaignStarted, sendIntroBatch } from "@/lib/intro";
 import { askDigest } from "@/lib/ask-log";
 import { PRO_VALUES, WHAT_WE_DO, bullets, greeting } from "@/lib/pro-pitch";
+import { claimUrl } from "@/lib/claim";
 
 // Recruiter agent.
 // Fires when a client submits a help request (and again from the hourly cron).
@@ -175,7 +176,7 @@ Reply with ONLY a JSON array, no prose:
   }
 }
 
-const inviteEmail = (name: string, need: string) => [
+const inviteEmail = (name: string, need: string, joinUrl: string) => [
   greeting(name),
   "",
   `I'm Manet, founder of Rent a Pro (rentapro.dev). ${WHAT_WE_DO}`,
@@ -188,7 +189,7 @@ const inviteEmail = (name: string, need: string) => [
   "Why pros work with us:",
   bullets(PRO_VALUES),
   "",
-  `Get requests like this automatically: ${siteUrl()}/become-an-expert`,
+  `Take this client and get requests like it, 1 click, no password: ${joinUrl}`,
   "",
   "Manet | (707) 494-9005",
   "Rent a Pro | rentapro.dev",
@@ -327,7 +328,7 @@ export async function runRecruiter(requestId: string, reason: "new" | "cron" | "
         const ok = await sendEmail(
           f.public_email,
           `Paid consult request: your rate, answer within 12h`,
-          inviteEmail(f.display_name, need),
+          inviteEmail(f.display_name, need, claimUrl(dir?.id ?? null, f.public_email)),
         );
         status = ok ? "emailed" : "queued";
       } else if (f.public_email || f.public_phone) {
