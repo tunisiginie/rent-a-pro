@@ -11,6 +11,7 @@ import { logAsk } from "@/lib/ask-log";
 import { headers } from "next/headers";
 import { geoFromHeaders } from "@/lib/geo";
 import { runRecruiter } from "@/lib/recruiter";
+import { BLOCKED_MESSAGE, isOffensive } from "@/lib/moderation";
 
 /** Client submits a question. The recruiter agent fires right after the response. */
 export async function submitHelpRequest(formData: FormData) {
@@ -22,6 +23,7 @@ export async function submitHelpRequest(formData: FormData) {
     redirect(`/request?${new URLSearchParams({ error: msg, q: need.slice(0, 500) })}`);
   if (need.length < 10) back("Tell us a bit more about what you need.");
   if (!contact) back("Add an email or phone so a pro can reach you.");
+  if (await isOffensive(`${name ?? ""}\n${need}`)) back(BLOCKED_MESSAGE);
 
   // Works with just the public key (security-definer RPC); no service role needed.
   const supabase = await createClient();
@@ -70,6 +72,7 @@ export async function addRequestContext(formData: FormData) {
   const source = formData.get("source") === "voice" ? "voice" : "text";
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error("Request not found.");
   if (body.length < 3) throw new Error("Add a few words first.");
+  if (await isOffensive(body)) return { error: BLOCKED_MESSAGE };
 
   const supabase = await createClient();
   const { error } = await supabase.rpc("add_help_request_note", {

@@ -111,7 +111,11 @@ export function AddRequestContext({ requestId }: { requestId: string }) {
     fd.set("source", usedVoice ? "voice" : "text");
     startTransition(async () => {
       try {
-        await addRequestContext(fd);
+        const res = await addRequestContext(fd);
+        if (res && "error" in res) {
+          toast.error(res.error);
+          return;
+        }
         setText("");
         setUsedVoice(false);
         setSaved(true);
