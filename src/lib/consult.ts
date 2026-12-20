@@ -132,7 +132,7 @@ async function offerTo(consult: Consult, targets: Target[], wave: number) {
       : false;
     const texted = await sendSms(
       t.phone,
-      `Rent a Pro: a client needs help now: "${consult.need_text.slice(0, 140)}". First to accept gets it: ${link}`,
+      `${consult.client_name?.split(/\s+/)[0] || "Someone"} wants help with: "${consult.need_text.slice(0, 140)}". Open to a call? ${link}\n- Manet at Rent a Pro`,
     );
     if (!emailed && !texted) {
       await admin.from("consult_offers").update({ status: "failed" }).eq("id", offer.id);
