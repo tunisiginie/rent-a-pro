@@ -28,6 +28,7 @@ export async function contactPro(formData: FormData) {
   const directoryExpertId = String(formData.get("directory_expert_id") || "") || null;
   const expertId = String(formData.get("expert_id") || "") || null;
   const back = String(formData.get("back") || "/");
+  const smsConsent = formData.get("sms_consent") === "yes";
 
   const fail = (msg: string) =>
     redirect(`${back}${back.includes("?") ? "&" : "?"}${new URLSearchParams({ contactError: msg })}#contact`);
@@ -39,7 +40,7 @@ export async function contactPro(formData: FormData) {
   if (await isOffensive(`${name ?? ""}\n${need}`)) fail(BLOCKED_MESSAGE);
 
   const location = geoFromHeaders(await headers()).label;
-  const consult = await startConsult({ need, name, contact, preferred, directoryExpertId, expertId, location });
+  const consult = await startConsult({ need, name, contact, preferred, directoryExpertId, expertId, location, smsConsent });
   after(() => logAsk("request", `[contact] ${need}`, { path: `/consult/${consult.id}` }));
   redirect(`/consult/${consult.id}`);
 }

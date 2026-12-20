@@ -36,6 +36,7 @@ export type Consult = {
   accepted_at: string | null;
   escalated_at: string | null;
   help_request_id: string | null;
+  sms_consent?: boolean;
   client_token: string | null;
   client_location?: string | null;
   created_at: string;
@@ -130,10 +131,11 @@ async function offerTo(consult: Consult, targets: Target[], wave: number) {
           ].join("\n"),
         )
       : false;
-    const texted = await sendSms(
+    // Only text pros who signed up with us; listings we found never opted in to texts.
+    const texted = t.expert_id && t.phone ? await sendSms(
       t.phone,
       `${consult.client_name?.split(/\s+/)[0] || "Someone"} wants help with: "${consult.need_text.slice(0, 140)}". Open to a call? ${link}\n- Manet at Rent a Pro`,
-    );
+    ) : false;
     if (!emailed && !texted) {
       await admin.from("consult_offers").update({ status: "failed" }).eq("id", offer.id);
     } else reached++;
@@ -148,7 +150,7 @@ async function offerTo(consult: Consult, targets: Target[], wave: number) {
  * already runs its own search waves.
  */
 export async function offerHelpRequest(
-  req: { id: string; need_text: string; requester_name: string | null; requester_contact: string; category_slug: string | null; client_location?: string | null },
+  req: { id: string; need_text: string; requester_name: string | null; requester_contact: string; category_slug: string | null; client_location?: string | null; sms_consent?: boolean },
   targets: Target[],
   wave: number,
 ) {
@@ -172,6 +174,7 @@ export async function offerHelpRequest(
         client_location: req.client_location ?? null,
         help_request_id: req.id,
         escalated_at: now,
+        sms_consent: Boolean(req.sms_consent),
       })
       .select("*")
       .single<Consult>();
@@ -190,6 +193,7 @@ export async function startConsult(input: {
   directoryExpertId?: string | null;
   expertId?: string | null;
   location?: string | null;
+  smsConsent?: boolean;
 }) {
   const admin = createAdminClient();
 
@@ -231,6 +235,7 @@ export async function startConsult(input: {
       first_expert_id: input.expertId ?? null,
       client_token: randomBytes(12).toString("hex"),
       client_location: input.location ?? null,
+      sms_consent: Boolean(input.smsConsent),
     })
     .select("*")
     .single<Consult>();
@@ -434,7 +439,7 @@ export async function acceptOffer(offerId: string, token: string) {
       [msg, "", `Your request: "${consult.need_text.slice(0, 400)}"`, "", `Status: ${statusUrl(consult.id)}`].join("\n"),
     );
   } else {
-    await sendSms(consult.client_contact, `Rent a Pro: ${msg} Status: ${statusUrl(consult.id)}`);
+    if (consult.sms_consent) await sendSms(consult.client_contact, `Rent a Pro: ${msg} Status: ${statusUrl(consult.id)}`);
   }
   await sendEmail(OPERATOR(), `[Rent a Pro] ${offer.name} accepted: ${consult.need_text.slice(0, 50)}`, [
     `"${consult.need_text}"`,
@@ -461,7 +466,7 @@ export async function replyLater(offerId: string, token: string, message: string
     if (isEmail(consult.client_contact)) {
       await sendEmail(consult.client_contact, `Message from ${offer.name}`, `${body}\n\nStatus: ${statusUrl(consult.id)}`);
     } else {
-      await sendSms(consult.client_contact, `Rent a Pro: ${body}`);
+      if (consult.sms_consent) await sendSms(consult.client_contact, `Rent a Pro: ${body}`);
     }
   }
   return true;
@@ -585,7 +590,7 @@ export async function sendCheckins() {
     const pro = offer?.name ?? "your pro";
     const clientMsg = `Did ${pro} reach you about "${c.need_text.slice(0, 80)}"? Tap to tell us: ${checkinUrl(c)}`;
     if (isEmail(c.client_contact)) await sendEmail(c.client_contact, `Did ${pro} reach you?`, clientMsg);
-    else await sendSms(c.client_contact, `Rent a Pro: ${clientMsg}`);
+    else if (c.sms_consent) await sendSms(c.client_contact, `Rent a Pro: ${clientMsg}`);
     if (offer?.email) {
       await sendEmail(
         offer.email,

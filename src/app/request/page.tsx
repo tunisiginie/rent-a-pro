@@ -2,6 +2,7 @@ import { submitHelpRequest } from "@/lib/actions/help-request";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SmsConsent } from "@/components/sms-consent";
 
 export const maxDuration = 300; // the recruiter agent runs after the response
 
@@ -55,6 +56,7 @@ export default async function RequestPage({
             <Input id="requester_contact" name="requester_contact" required className="h-10" />
           </div>
         </div>
+        <SmsConsent />
 
         <Button type="submit" size="lg" className="w-full">
           Send to the pros

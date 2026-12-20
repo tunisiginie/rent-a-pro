@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { Mail, MessageSquare, Mic, Phone, Square, Video } from "lucide-react";
 import { contactPro } from "@/lib/actions/consult";
+import { SmsConsent } from "@/components/sms-consent";
 import { Button } from "@/components/ui/button";
 import { getMicStream, releaseMic } from "@/lib/mic";
 
@@ -174,6 +175,7 @@ export function ContactPro({
           className="h-11 rounded-lg border border-input bg-input/30 px-3 text-base outline-none"
         />
       </div>
+      {phoneMethod ? <SmsConsent /> : null}
 
       <Button type="submit" size="lg" className="w-full" disabled={pending}>
         {pending ? "Reaching them…" : `Contact ${proName.split(/\s+/)[0]}`}

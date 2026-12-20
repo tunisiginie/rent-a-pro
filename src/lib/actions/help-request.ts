@@ -18,6 +18,7 @@ export async function submitHelpRequest(formData: FormData) {
   const need = String(formData.get("need_text") || "").trim();
   const contact = String(formData.get("requester_contact") || "").trim();
   const name = String(formData.get("requester_name") || "").trim() || null;
+  const smsConsent = formData.get("sms_consent") === "yes";
 
   const back = (msg: string) =>
     redirect(`/request?${new URLSearchParams({ error: msg, q: need.slice(0, 500) })}`);
@@ -39,8 +40,11 @@ export async function submitHelpRequest(formData: FormData) {
   }
 
   const geo = geoFromHeaders(await headers());
-  if (geo.label && hasServiceRole()) {
-    await createAdminClient().from("help_requests").update({ client_location: geo.label }).eq("id", id);
+  if ((geo.label || smsConsent) && hasServiceRole()) {
+    await createAdminClient()
+      .from("help_requests")
+      .update({ ...(geo.label ? { client_location: geo.label } : {}), sms_consent: smsConsent })
+      .eq("id", id);
   }
   after(() => logAsk("request", need, { path: `/request/${id}` }));
   if (hasServiceRole()) after(() => runRecruiter(id as string, "new"));
