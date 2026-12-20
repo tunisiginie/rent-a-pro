@@ -14,6 +14,7 @@ import {
   type ContactMethod,
 } from "@/lib/consult";
 import { logAsk } from "@/lib/ask-log";
+import { BLOCKED_MESSAGE, isOffensive } from "@/lib/moderation";
 import { headers } from "next/headers";
 import { geoFromHeaders } from "@/lib/geo";
 
@@ -35,6 +36,7 @@ export async function contactPro(formData: FormData) {
   if (preferred === "email" && !contact.includes("@")) fail("You picked email: add your email address.");
   if ((preferred === "call" || preferred === "text" || preferred === "facetime") && contact.replace(/\D/g, "").length < 10)
     fail("Add a phone number so they can call or text you.");
+  if (await isOffensive(`${name ?? ""}\n${need}`)) fail(BLOCKED_MESSAGE);
 
   const location = geoFromHeaders(await headers()).label;
   const consult = await startConsult({ need, name, contact, preferred, directoryExpertId, expertId, location });
