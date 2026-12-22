@@ -50,7 +50,7 @@ export default async function HomePage() {
 
       <section className="mt-14">
         <div className="mb-4 flex items-end justify-between">
-          <h2 className="text-xl font-semibold">{geo.city ? `Pros near ${geo.city}` : "Pros near you"}</h2>
+          <h2 className="text-xl font-semibold">Pros near you</h2>
           <Link prefetch={false} href="/search" className="text-sm font-medium text-primary hover:underline">
             See all
           </Link>
