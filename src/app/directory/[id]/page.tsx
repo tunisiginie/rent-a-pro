@@ -35,10 +35,7 @@ export default async function DirectoryProfilePage({
         </Avatar>
         <div className="flex-1">
           <div className="flex items-center gap-2">
-            <h1 className="text-3xl font-bold">{expert.display_name}</h1>
-            <Badge variant="outline" className="text-xs text-muted-foreground">
-              Unclaimed
-            </Badge>
+            <h1 className="text-3xl font-semibold">{expert.display_name}</h1>
           </div>
           {expert.headline ? (
             <p className="text-muted-foreground">{expert.headline}</p>

@@ -48,25 +48,25 @@
 */
 :root,
 .dark {
-  --background: #080810;
-  --foreground: #f0f6ff;
-  --card: #0f1018;
-  --card-foreground: #f0f6ff;
-  --popover: #0f1018;
-  --popover-foreground: #f0f6ff;
+  --background: #0a0b0d;
+  --foreground: #f5f7fa;
+  --card: #131417;
+  --card-foreground: #f5f7fa;
+  --popover: #17181c;
+  --popover-foreground: #f5f7fa;
   --primary: #38bdf8; /* sky-400 electric blue */
-  --primary-foreground: #080810;
-  --secondary: #161824;
-  --secondary-foreground: #f0f6ff;
-  --muted: #131520;
-  --muted-foreground: #7b8db0;
-  --accent: #1a1d2e;
-  --accent-foreground: #f0f6ff;
+  --primary-foreground: #04121c;
+  --secondary: #1b1d22;
+  --secondary-foreground: #f5f7fa;
+  --muted: #17181c;
+  --muted-foreground: #8a919e;
+  --accent: #1b1d22;
+  --accent-foreground: #f5f7fa;
   --destructive: #ef4444;
   --success: #10b981;
   --warning: #f59e0b;
-  --border: rgba(56, 189, 248, 0.12);
-  --input: rgba(255, 255, 255, 0.08);
+  --border: rgba(255, 255, 255, 0.08);
+  --input: rgba(255, 255, 255, 0.1);
   --ring: #38bdf8;
 
   /* Chart palette */
@@ -76,7 +76,7 @@
   --chart-4: #f59e0b; /* amber    */
   --chart-5: #818cf8; /* indigo   */
 
-  --radius: 0.75rem;
+  --radius: 1rem;
 
   /* Brand */
   --accent-gradient: linear-gradient(135deg, #0ea5e9 0%, #38bdf8 100%);
@@ -93,6 +93,11 @@
   html {
     @apply font-sans;
     color-scheme: dark;
+    -webkit-font-smoothing: antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+  h1, h2, h3 {
+    letter-spacing: -0.02em;
   }
 }
 

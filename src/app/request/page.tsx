@@ -1,5 +1,5 @@
 import { submitHelpRequest } from "@/lib/actions/help-request";
-import { Button } from "@/components/ui/button";
+import { SwipeSubmit } from "@/components/swipe-submit";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
@@ -56,9 +56,7 @@ export default async function RequestPage({
           </div>
         </div>
 
-        <Button type="submit" size="lg" className="w-full">
-          Send to the pros
-        </Button>
+        <SwipeSubmit label="Send to the pros" pendingLabel="Sending…" />
         <p className="text-center text-xs text-muted-foreground">
           Your contact details are shared only with the pro who takes your question.
         </p>

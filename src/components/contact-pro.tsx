@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { Mail, MessageSquare, Mic, Phone, Square, Video } from "lucide-react";
 import { contactPro } from "@/lib/actions/consult";
-import { Button } from "@/components/ui/button";
+import { SwipeSubmit } from "@/components/swipe-submit";
 import { getMicStream, releaseMic } from "@/lib/mic";
 
 // Call is the default. Text / FaceTime / email are tucked under "other ways".
@@ -84,7 +84,7 @@ export function ContactPro({
       id="contact"
       action={contactPro}
       onSubmit={() => setPending(true)}
-      className="space-y-4 rounded-xl border border-primary/30 bg-card p-5"
+      className="space-y-4 rounded-3xl border border-border bg-card p-5 sm:p-6"
     >
       <div>
         <p className="font-semibold">Contact {proName}</p>
@@ -175,9 +175,7 @@ export function ContactPro({
         />
       </div>
 
-      <Button type="submit" size="lg" className="w-full" disabled={pending}>
-        {pending ? "Reaching them…" : `Contact ${proName.split(/\s+/)[0]}`}
-      </Button>
+      <SwipeSubmit label={`Contact ${proName.split(/\s+/)[0]}`} pendingLabel="Reaching them…" pending={pending} />
       <p className="text-center text-xs text-muted-foreground">
         Your contact info only goes to the pro who accepts.
       </p>
