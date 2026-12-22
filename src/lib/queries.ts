@@ -135,7 +135,8 @@ export async function searchDirectoryExperts({
   if (!words.length) return rows;
   const score = (d: DirectoryExpert) => {
     const hay = `${d.display_name} ${d.headline ?? ""} ${d.blurb ?? ""} ${(d.specialties ?? []).join(" ")}`.toLowerCase();
-    return words.filter((w) => hay.includes(w)).length;
+    // Whole words plus common endings: "car" matches "cars" but not "care".
+    return words.filter((w) => new RegExp(`\\b${w}(s|es|ing|ed|er|ers)?\\b`).test(hay)).length;
   };
   // Drop weak matches: with 3+ key words, a pro must match at least 2.
   const need = words.length >= 3 ? 2 : 1;
