@@ -3,6 +3,7 @@
 
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
+import { byCloseness, type Geo } from "@/lib/geo";
 import { isSupabaseConfigured } from "@/lib/supabase/client";
 import type {
   Availability,
@@ -108,7 +109,7 @@ export async function getClosestExperts(
 export async function searchDirectoryExperts({
   q,
   category,
-  limit = 20,
+  limit = 300,
 }: ExpertSearchParams & { limit?: number } = {}): Promise<DirectoryExpert[]> {
   if (!isSupabaseConfigured()) return [];
   const supabase = await createClient();
@@ -133,7 +134,7 @@ export async function searchDirectoryExperts({
 }
 
 /** A random handful of listed pros, shown under an empty search. */
-export async function getRandomDirectoryExperts(limit = 6): Promise<DirectoryExpert[]> {
+export async function getRandomDirectoryExperts(limit = 6, geo: Geo | null = null): Promise<DirectoryExpert[]> {
   if (!isSupabaseConfigured()) return [];
   const supabase = await createClient();
   const { data } = await supabase
@@ -147,7 +148,8 @@ export async function getRandomDirectoryExperts(limit = 6): Promise<DirectoryExp
     const j = Math.floor(Math.random() * (i + 1));
     [pool[i], pool[j]] = [pool[j], pool[i]];
   }
-  return pool.slice(0, limit);
+  // Shuffle for variety, then nearest first so locals lead.
+  return byCloseness(pool, geo).slice(0, limit);
 }
 
 export async function getDirectoryExpert(

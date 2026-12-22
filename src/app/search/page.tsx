@@ -2,7 +2,7 @@ import Link from "next/link";
 import { after } from "next/server";
 import { isBot, isPrefetch, logAsk } from "@/lib/ask-log";
 import { headers } from "next/headers";
-import { geoFromHeaders, nearness } from "@/lib/geo";
+import { byCloseness, geoFromHeaders } from "@/lib/geo";
 import { Clock, SearchX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -33,6 +33,7 @@ export default async function SearchPage({
   }>;
 }) {
   const { q, category, ctx, available, sort } = await searchParams;
+  const geo = geoFromHeaders(await headers());
   const [experts, directory, categories] = await Promise.all([
     searchExperts({
       q,
@@ -48,7 +49,7 @@ export default async function SearchPage({
   const hasAny = hasClaimed || directory.length > 0;
   const [closest, randomPros] = hasAny
     ? [[], []]
-    : await Promise.all([getClosestExperts(category), getRandomDirectoryExperts(6)]);
+    : await Promise.all([getClosestExperts(category), getRandomDirectoryExperts(6, geo)]);
 
   const requestParams = new URLSearchParams();
   if (q) requestParams.set("q", q);
@@ -56,14 +57,8 @@ export default async function SearchPage({
   if (ctx) requestParams.set("ctx", ctx.slice(0, 800));
   const requestHref = `/request${requestParams.size ? `?${requestParams}` : ""}`;
 
-  // Local pros first: same city, then same state, then everyone else.
-  const geo = geoFromHeaders(await headers());
-  const byNear = <T extends { location?: string | null }>(list: T[]) =>
-    list
-      .map((x, i) => ({ x, i, n: nearness(x.location, geo) }))
-      .sort((a, b) => b.n - a.n || a.i - b.i)
-      .map((r) => r.x);
-  directory.splice(0, directory.length, ...byNear(directory));
+  // Local pros first: same city, then same state, then widening out by distance. Show the closest 20.
+  directory.splice(0, directory.length, ...byCloseness(directory, geo).slice(0, 20));
   const [first, ...rest] = experts;
   const total = experts.length + directory.length;
   // Only real asks: a typed or spoken query from a person. Category browsing and bots
