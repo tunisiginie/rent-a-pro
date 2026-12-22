@@ -5,13 +5,9 @@ import { headers } from "next/headers";
 import { byCloseness, geoFromHeaders } from "@/lib/geo";
 import { Clock, SearchX } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-  getCategories,
-  getClosestExperts,
-  searchDirectoryExperts,
-  getRandomDirectoryExperts,
-  searchExperts,
-} from "@/lib/queries";
+import { getCategories, searchDirectoryExperts, searchExperts } from "@/lib/queries";
+import { buildPhonebook } from "@/lib/recruiter";
+import { isOffensive } from "@/lib/moderation";
 import { SearchBar } from "@/components/search-bar";
 import { ExpertCard } from "@/components/expert-card";
 import { FeaturedExpertCard } from "@/components/featured-expert-card";
@@ -20,6 +16,8 @@ import { SearchFilters } from "@/components/search-filters";
 import { RecordCategory } from "@/components/record-category";
 import { NotifyMeButton } from "@/components/notify-me-button";
 import { RequestSpecificExpert } from "@/components/request-specific-expert";
+
+export const maxDuration = 300; // the phonebook agent can run after the response
 
 export default async function SearchPage({
   searchParams,
@@ -47,9 +45,6 @@ export default async function SearchPage({
   const activeCategory = categories.find((c) => c.slug === category);
   const hasClaimed = experts.length > 0;
   const hasAny = hasClaimed || directory.length > 0;
-  const [closest, randomPros] = hasAny
-    ? [[], []]
-    : await Promise.all([getClosestExperts(category), getRandomDirectoryExperts(6, geo)]);
 
   const requestParams = new URLSearchParams();
   if (q) requestParams.set("q", q);
@@ -71,6 +66,14 @@ export default async function SearchPage({
         path: ctx ? `voice: ${ctx}` : undefined,
       }),
     );
+    // No one matched: go find real pros in this field (and related ones) near the searcher,
+    // so the phonebook grows and the next search for this finds someone.
+    if (!hasAny) {
+      after(async () => {
+        if (await isOffensive(q)) return;
+        await buildPhonebook(q, geo.label, category ?? null).catch((err) => console.error("phonebook failed", err));
+      });
+    }
   }
 
   return (
@@ -152,21 +155,12 @@ export default async function SearchPage({
             </Button>
           </div>
 
-          {/* 3. Other experts to browse */}
-          {closest.length + randomPros.length > 0 ? (
-            <div>
-              <h2 className="mb-3 text-sm font-medium text-muted-foreground">
-                Other experts you can talk to
-              </h2>
-              <div className="space-y-2">
-                {closest.map((e) => (
-                  <ExpertCard key={e.id} expert={e} />
-                ))}
-                {randomPros.map((d) => (
-                  <DirectoryCard key={d.id} expert={d} />
-                ))}
-              </div>
-            </div>
+          {/* 3. We're filling the gap */}
+          {q ? (
+            <p className="rounded-2xl border border-border bg-card/60 p-4 text-sm text-muted-foreground">
+              We&rsquo;re adding pros for &ldquo;{q}&rdquo; near you now. Search again later, or tap above and
+              we&rsquo;ll reach out to them for you.
+            </p>
           ) : null}
 
           {/* Demand capture CTAs */}

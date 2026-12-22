@@ -121,11 +121,12 @@ async function matchingApprovedPros(categorySlug: string | null) {
 
 /** Ask Claude (with live web search) for real pros who can answer this need. */
 async function findProsOnWeb(
-  req: HelpRequest,
+  req: Pick<HelpRequest, "category_slug" | "client_location">,
   need: string,
   howMany: number,
   wave: number,
   exclude: string[],
+  related = false,
 ): Promise<Found[]> {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey || howMany <= 0) return [];
@@ -141,7 +142,7 @@ ${req.client_location ? `The client is in ${req.client_location}. Local pros fir
 This is search wave ${wave + 1}. Focus this wave on: ${waveFocus(wave, req.client_location ?? null)}.
 ${exclude.length ? `Already contacted (do NOT return these again): ${exclude.slice(0, 80).join("; ")}` : ""}
 
-Use web search to find ${howMany} real, currently active people or small businesses who could answer this, preferably ones who would do a short remote paid consultation.
+Use web search to find ${howMany} real, currently active people or small businesses who could answer this, preferably ones who would do a short remote paid consultation.${related ? "\nInclude pros in closely related fields too (e.g. for a land-use lawyer: title officers, land-use consultants, surveyors), so we can answer this kind of question in future." : ""}
 Rules:
 - Only real people/businesses with a working public website or profile page. Never invent anyone.
 - Collect the email and phone the professional publishes for enquiries: the business email and, if they list one, the owner's or practitioner's own email on their site or listing. Always include a phone if one is published. Only use contact details they publish themselves.
@@ -419,4 +420,76 @@ export async function sweepRequests() {
     if (intro) results.push({ id: "intro", action: JSON.stringify(intro) });
   }
   return results;
+}
+
+/**
+ * A search found no pros: find real pros in that field (and closely related ones) near
+ * the searcher and add them to the directory as listed pros, so the next search matches
+ * and the daily intro emails reach out to them. Capped per day; one run per query a week.
+ */
+export const PHONEBOOK_DAILY_CAP = Number(process.env.PHONEBOOK_DAILY_CAP || 10);
+
+export async function buildPhonebook(query: string, location: string | null, category: string | null = null) {
+  const q = query.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 200);
+  if (q.length < 3 || !process.env.ANTHROPIC_API_KEY) return { added: 0, skipped: "no query or key" };
+  const admin = createAdminClient();
+
+  const day = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+  const week = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
+  const { count: today } = await admin
+    .from("recruit_outreach")
+    .select("id", { count: "exact", head: true })
+    .eq("kind", "phonebook")
+    .gte("created_at", day);
+  if ((today ?? 0) >= PHONEBOOK_DAILY_CAP) return { added: 0, skipped: "daily cap" };
+  const { count: recent } = await admin
+    .from("recruit_outreach")
+    .select("id", { count: "exact", head: true })
+    .eq("kind", "phonebook")
+    .eq("note", q)
+    .gte("created_at", week);
+  if (recent) return { added: 0, skipped: "ran this week" };
+
+  // Claim the run first so two searches at once don't both pay for it.
+  await admin.from("recruit_outreach").insert({ kind: "phonebook", name: q, note: q, status: "running", contact: location });
+
+  const { data: known } = await admin.from("directory_experts").select("display_name").limit(2000);
+  const exclude = (known ?? []).map((d) => d.display_name as string);
+  let found: Found[] = [];
+  try {
+    found = await findProsOnWeb({ category_slug: category, client_location: location }, query, 8, 0, exclude, true);
+  } catch (err) {
+    console.error("phonebook web search failed", err);
+  }
+
+  const seen = new Set(exclude.map((n) => n.toLowerCase()));
+  let added = 0;
+  for (const f of found) {
+    if (seen.has(f.display_name.toLowerCase())) continue;
+    seen.add(f.display_name.toLowerCase());
+    const { data: dir } = await admin
+      .from("directory_experts")
+      .insert({
+        display_name: f.display_name,
+        headline: f.headline ?? null,
+        blurb: f.blurb ?? null,
+        category_slugs: category ? [category] : [],
+        specialties: f.specialties ?? [],
+        location: f.location ?? null,
+        website_url: f.website_url ?? null,
+        public_email: f.public_email ?? null,
+        public_phone: f.public_phone ?? null,
+        source: "phonebook_agent",
+        source_url: f.source_url,
+        status: "listed",
+      })
+      .select("id")
+      .single();
+    if (dir?.id) {
+      added++;
+      await collectLogo(dir.id, f.website_url ?? null).catch(() => null);
+    }
+  }
+  await admin.from("recruit_outreach").update({ status: added ? "done" : "none_found" }).eq("kind", "phonebook").eq("note", q).eq("status", "running");
+  return { added };
 }

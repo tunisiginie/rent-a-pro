@@ -122,16 +122,40 @@ export async function searchDirectoryExperts({
     .limit(limit);
 
   if (category) query = query.contains("category_slugs", [category]);
-  if (q && q.trim()) {
-    const term = `%${q.trim()}%`;
+  // Match any key word of the search, then rank by how many words each pro matches.
+  const words = keyWords(q);
+  if (words.length) {
     query = query.or(
-      `display_name.ilike.${term},headline.ilike.${term},blurb.ilike.${term},specialties.cs.{${q.trim()}}`,
+      words.flatMap((w) => [`display_name.ilike.%${w}%`, `headline.ilike.%${w}%`, `blurb.ilike.%${w}%`]).join(","),
     );
   }
 
   const { data } = await query;
-  return (data as DirectoryExpert[]) ?? [];
+  const rows = (data as DirectoryExpert[]) ?? [];
+  if (!words.length) return rows;
+  const score = (d: DirectoryExpert) => {
+    const hay = `${d.display_name} ${d.headline ?? ""} ${d.blurb ?? ""} ${(d.specialties ?? []).join(" ")}`.toLowerCase();
+    return words.filter((w) => hay.includes(w)).length;
+  };
+  // Drop weak matches: with 3+ key words, a pro must match at least 2.
+  const need = words.length >= 3 ? 2 : 1;
+  return rows
+    .map((d, i) => ({ d, i, s: score(d) }))
+    .filter((r) => r.s >= need)
+    .sort((a, b) => b.s - a.s || a.i - b.i)
+    .map((r) => r.d);
 }
+
+const STOP = new Set("a an and are as at be but by can do for from get got have help how i in is it me my need of on or our please so some that the this to want was we what when where who why with you your near local someone anyone looking find pro pros expert experts".split(" "));
+
+/** The search's meaningful words: lowercased, no filler, safe for a PostgREST filter. */
+export function keyWords(q?: string | null) {
+  return [...new Set((q ?? "").toLowerCase().replace(/[^a-z0-9\s-]/g, " ").split(/\s+/))]
+    .filter((w) => w.length >= 3 && !STOP.has(w))
+    .slice(0, 6);
+}
+
+
 
 /** A random handful of listed pros, shown under an empty search. */
 export async function getRandomDirectoryExperts(limit = 6, geo: Geo | null = null): Promise<DirectoryExpert[]> {
